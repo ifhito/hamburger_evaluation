@@ -1,0 +1,110 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface-2);
+}
+
+.labelRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.label {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ui-text);
+}
+
+.optional {
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+
+.hint {
+  font-size: 13px;
+  color: var(--ui-text-muted);
+  line-height: 1.5;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.searchInput {
+  composes: input from '../../../components/ui/field.module.css';
+  flex: 1;
+  min-width: 190px;
+  background: var(--ui-bg);
+}
+
+.candidateList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.candidateBtn {
+  appearance: none;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.candidateBtn:hover {
+  border-color: var(--ui-control-border);
+}
+
+.infoText {
+  font-size: 13px;
+  color: #15803d;
+  font-weight: 600;
+}
+
+.errorText {
+  font-size: 13px;
+  color: var(--ui-danger);
+}
+
+.statusBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.coordsText {
+  color: var(--ui-text);
+  font-weight: 600;
+}
+
+.mutedText {
+  color: var(--ui-text-muted);
+}
+
+.clearBtn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--ui-danger);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}

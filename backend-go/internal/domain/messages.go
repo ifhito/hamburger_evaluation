@@ -31,6 +31,14 @@ const (
 	keyPasswordTooLong   = "password.too_long"
 	keyPasswordCharKinds = "password.char_kinds"
 	keyPasswordConfirm   = "password.confirmation_mismatch"
+
+	keyCoordinatesIncomplete = "coordinates.incomplete"
+	keyLatitudeRange         = "coordinates.latitude_range"
+	keyLongitudeRange        = "coordinates.longitude_range"
+	keyBoundingBoxInvalid    = "coordinates.bounds_invalid"
+	keyLocationQueryBlank    = "location_query.blank"
+	keyLocationQueryTooLong  = "location_query.too_long"
+	keyShopMarkInvalid       = "shop_mark.invalid"
 )
 
 // catalog は、検証の失敗の文言のカタログである。キーは Message.Key。
@@ -61,6 +69,14 @@ var catalog = map[string]Entry{
 	keyPasswordTooLong:   {EN: "Password is too long (maximum is %d characters)", JA: "パスワードが長すぎます(最大 %d バイト)"},
 	keyPasswordCharKinds: {EN: "Password must include letters, numbers and symbols", JA: "パスワードには、半角の英字・数字・記号を、それぞれ 1 文字以上含めてください"},
 	keyPasswordConfirm:   {EN: "Password confirmation doesn't match Password", JA: "パスワード(確認)が、パスワードと一致しません"},
+
+	keyCoordinatesIncomplete: {EN: "Latitude and longitude must both be provided", JA: "緯度と経度は、両方を指定してください"},
+	keyLatitudeRange:         {EN: "Latitude must be between -90 and 90", JA: "緯度は -90〜90 の範囲で指定してください"},
+	keyLongitudeRange:        {EN: "Longitude must be between -180 and 180", JA: "経度は -180〜180 の範囲で指定してください"},
+	keyBoundingBoxInvalid:    {EN: "Map bounds are invalid", JA: "地図の表示範囲が正しくありません"},
+	keyLocationQueryBlank:    {EN: "Location query can't be blank", JA: "検索する地名や駅名を入力してください"},
+	keyLocationQueryTooLong:  {EN: "Location query is too long (maximum is %d characters)", JA: "検索ワードが長すぎます(最大 %d 文字)"},
+	keyShopMarkInvalid:       {EN: "Mark must be visited or want_to_go", JA: "記録の種類は「行った」または「行きたい」を指定してください"},
 }
 
 // MsgEmailTaken は、すでに使われているメールアドレスへの変更を断る文言である(プロフィールの更新。

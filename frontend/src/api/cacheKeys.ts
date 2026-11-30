@@ -8,11 +8,13 @@ export function isReviewKey(key: unknown): boolean {
   );
 }
 
-// ショップの一覧キー("/shops…"・"/admin/shops…")と詳細キー(["/shops", id, viewerId])に一致する。
+// ショップの一覧・地図検索・マイマップキーと詳細キー(["/shops", id, viewerId])に一致する。
 export function isShopKey(key: unknown): boolean {
   return (
-    (typeof key === "string" && (key.startsWith("/shops") || key.startsWith("/admin/shops"))) ||
-    (Array.isArray(key) && key[0] === "/shops")
+    (typeof key === "string" &&
+      (key.startsWith("/shops") || key.startsWith("/admin/shops") || key.startsWith("/map/shops"))) ||
+    (Array.isArray(key) &&
+      (key[0] === "/shops" || key[0] === "/map/shops" || key[0] === "/shops-user-map"))
   );
 }
 

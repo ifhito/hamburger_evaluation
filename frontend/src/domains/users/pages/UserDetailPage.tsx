@@ -12,6 +12,7 @@ import { EmptyState, Loading, NotFound } from "../../../components/ui/states";
 import { Layout } from "../../../components/Layout";
 import { ShareLinkButton } from "../components/ShareLinkButton";
 import { ProfileReviewCard } from "../components/ProfileReviewCard";
+import { UserMapSection } from "../components/UserMapSection";
 import { ConnectedApps } from "../../oauth/components/ConnectedApps";
 import { GoogleConnection } from "../../auth/components/GoogleConnection";
 import styles from "./userDetail.module.css";
@@ -73,6 +74,15 @@ export default function UserDetailPage() {
       {/* Google の連携と、許可したアプリの一覧は、本人のプロフィールにだけ出す(本人かどうかは backend が返す canEdit で決める) */}
       {user?.canEdit && authUser && <GoogleConnection viewerId={authUser.id} />}
       {user?.canEdit && authUser && <ConnectedApps viewerId={authUser.id} />}
+
+      {user && (
+        <UserMapSection
+          userId={user.id}
+          username={user.username}
+          viewerId={authUser?.id ?? null}
+          enabled={!authLoading}
+        />
+      )}
 
       {user && (
         <section>

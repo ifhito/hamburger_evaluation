@@ -12,17 +12,20 @@ import (
 )
 
 const createShop = `-- name: CreateShop :one
-INSERT INTO shops (name, status, moderation_note, map_url, creator_id)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, name, status, moderation_note, creator_id, created_at, updated_at, map_url, closed_at
+INSERT INTO shops (name, status, moderation_note, map_url, latitude, longitude, location_checked_at, creator_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, name, status, moderation_note, creator_id, created_at, updated_at, map_url, closed_at, latitude, longitude, location_checked_at
 `
 
 type CreateShopParams struct {
-	Name           string
-	Status         int16
-	ModerationNote pgtype.Text
-	MapURL         pgtype.Text
-	CreatorID      *string
+	Name              string
+	Status            int16
+	ModerationNote    pgtype.Text
+	MapURL            pgtype.Text
+	Latitude          pgtype.Float8
+	Longitude         pgtype.Float8
+	LocationCheckedAt pgtype.Timestamptz
+	CreatorID         *string
 }
 
 func (q *Queries) CreateShop(ctx context.Context, arg CreateShopParams) (Shop, error) {
@@ -31,6 +34,9 @@ func (q *Queries) CreateShop(ctx context.Context, arg CreateShopParams) (Shop, e
 		arg.Status,
 		arg.ModerationNote,
 		arg.MapURL,
+		arg.Latitude,
+		arg.Longitude,
+		arg.LocationCheckedAt,
 		arg.CreatorID,
 	)
 	var i Shop
@@ -44,12 +50,15 @@ func (q *Queries) CreateShop(ctx context.Context, arg CreateShopParams) (Shop, e
 		&i.UpdatedAt,
 		&i.MapURL,
 		&i.ClosedAt,
+		&i.Latitude,
+		&i.Longitude,
+		&i.LocationCheckedAt,
 	)
 	return i, err
 }
 
 const getShop = `-- name: GetShop :one
-SELECT id, name, status, moderation_note, creator_id, created_at, updated_at, map_url, closed_at FROM shops
+SELECT id, name, status, moderation_note, creator_id, created_at, updated_at, map_url, closed_at, latitude, longitude, location_checked_at FROM shops
 WHERE id = $1
 `
 
@@ -66,12 +75,15 @@ func (q *Queries) GetShop(ctx context.Context, id string) (Shop, error) {
 		&i.UpdatedAt,
 		&i.MapURL,
 		&i.ClosedAt,
+		&i.Latitude,
+		&i.Longitude,
+		&i.LocationCheckedAt,
 	)
 	return i, err
 }
 
 const getShopWithCreator = `-- name: GetShopWithCreator :one
-SELECT s.id, s.name, s.status, s.moderation_note, s.map_url, s.creator_id, s.closed_at,
+SELECT s.id, s.name, s.status, s.moderation_note, s.map_url, s.latitude, s.longitude, s.creator_id, s.closed_at,
        u.username AS creator_username,
        COALESCE(ss.review_count, 0)::bigint AS review_count,
        ss.average_rating,
@@ -88,6 +100,8 @@ type GetShopWithCreatorRow struct {
 	Status          int16
 	ModerationNote  pgtype.Text
 	MapURL          pgtype.Text
+	Latitude        pgtype.Float8
+	Longitude       pgtype.Float8
 	CreatorID       *string
 	ClosedAt        pgtype.Timestamptz
 	CreatorUsername pgtype.Text
@@ -107,6 +121,8 @@ func (q *Queries) GetShopWithCreator(ctx context.Context, id string) (GetShopWit
 		&i.Status,
 		&i.ModerationNote,
 		&i.MapURL,
+		&i.Latitude,
+		&i.Longitude,
 		&i.CreatorID,
 		&i.ClosedAt,
 		&i.CreatorUsername,
@@ -115,6 +131,117 @@ func (q *Queries) GetShopWithCreator(ctx context.Context, id string) (GetShopWit
 		&i.PhotoKey,
 	)
 	return i, err
+}
+
+const listMapShops = `-- name: ListMapShops :many
+WITH viewer_reviews AS (
+    SELECT sb.shop_id, COUNT(*)::bigint AS cnt
+    FROM reviews r
+    JOIN shops_burgers sb ON sb.burger_id = r.burger_id
+    JOIN users u ON u.id = r.user_id
+    WHERE r.user_id = $1::uuid
+      AND r.discarded_at IS NULL
+      AND u.discarded_at IS NULL
+    GROUP BY sb.shop_id
+)
+SELECT s.id, s.name, s.status, s.moderation_note, s.map_url, s.latitude, s.longitude, s.creator_id, s.closed_at,
+       COALESCE(ss.review_count, 0)::bigint AS review_count,
+       ss.average_rating,
+       ss.photo_key,
+       usm.mark AS viewer_manual_mark,
+       COALESCE(vr.cnt, 0)::bigint AS viewer_review_count
+FROM shops s
+LEFT JOIN shop_stats ss ON ss.shop_id = s.id
+LEFT JOIN user_shop_marks usm ON usm.shop_id = s.id AND usm.user_id = $1::uuid
+LEFT JOIN viewer_reviews vr ON vr.shop_id = s.id
+WHERE s.latitude IS NOT NULL
+  AND s.longitude IS NOT NULL
+  AND ($2::boolean
+       OR s.status = 1
+       OR s.creator_id = $3::uuid)
+  AND ($4::text IS NULL OR s.name ILIKE $4::text)
+  AND ($5::double precision IS NULL OR s.latitude >= $5::double precision)
+  AND ($6::double precision IS NULL OR s.latitude <= $6::double precision)
+  AND ($7::double precision IS NULL OR s.longitude >= $7::double precision)
+  AND ($8::double precision IS NULL OR s.longitude <= $8::double precision)
+ORDER BY COALESCE(ss.review_count, 0) DESC, s.name, s.id
+LIMIT $9
+`
+
+type ListMapShopsParams struct {
+	MarkUserID  *string
+	ViewAll     bool
+	ViewerID    *string
+	NamePattern pgtype.Text
+	South       pgtype.Float8
+	North       pgtype.Float8
+	West        pgtype.Float8
+	East        pgtype.Float8
+	PageLimit   int32
+}
+
+type ListMapShopsRow struct {
+	ID                string
+	Name              string
+	Status            int16
+	ModerationNote    pgtype.Text
+	MapURL            pgtype.Text
+	Latitude          pgtype.Float8
+	Longitude         pgtype.Float8
+	CreatorID         *string
+	ClosedAt          pgtype.Timestamptz
+	ReviewCount       int64
+	AverageRating     pgtype.Float8
+	PhotoKey          pgtype.Text
+	ViewerManualMark  pgtype.Int2
+	ViewerReviewCount int64
+}
+
+// 地図検索用の一覧：座標を持つ可視のショップを、集計と閲覧者の訪問状態つきで返す。
+// mark_user_id は管理者を含むログイン中の閲覧者 ID であり、可視性用の viewer_id(管理者では NULL)とは分けて渡す。
+func (q *Queries) ListMapShops(ctx context.Context, arg ListMapShopsParams) ([]ListMapShopsRow, error) {
+	rows, err := q.db.Query(ctx, listMapShops,
+		arg.MarkUserID,
+		arg.ViewAll,
+		arg.ViewerID,
+		arg.NamePattern,
+		arg.South,
+		arg.North,
+		arg.West,
+		arg.East,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMapShopsRow
+	for rows.Next() {
+		var i ListMapShopsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Status,
+			&i.ModerationNote,
+			&i.MapURL,
+			&i.Latitude,
+			&i.Longitude,
+			&i.CreatorID,
+			&i.ClosedAt,
+			&i.ReviewCount,
+			&i.AverageRating,
+			&i.PhotoKey,
+			&i.ViewerManualMark,
+			&i.ViewerReviewCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listShopReviews = `-- name: ListShopReviews :many
@@ -187,7 +314,7 @@ func (q *Queries) ListShopReviews(ctx context.Context, shopID string) ([]ListSho
 }
 
 const listShops = `-- name: ListShops :many
-SELECT s.id, s.name, s.status, s.moderation_note, s.map_url, s.creator_id, s.closed_at,
+SELECT s.id, s.name, s.status, s.moderation_note, s.map_url, s.latitude, s.longitude, s.creator_id, s.closed_at,
        COALESCE(ss.review_count, 0)::bigint AS review_count,
        ss.average_rating,
        ss.photo_key
@@ -215,6 +342,8 @@ type ListShopsRow struct {
 	Status         int16
 	ModerationNote pgtype.Text
 	MapURL         pgtype.Text
+	Latitude       pgtype.Float8
+	Longitude      pgtype.Float8
 	CreatorID      *string
 	ClosedAt       pgtype.Timestamptz
 	ReviewCount    int64
@@ -251,6 +380,8 @@ func (q *Queries) ListShops(ctx context.Context, arg ListShopsParams) ([]ListSho
 			&i.Status,
 			&i.ModerationNote,
 			&i.MapURL,
+			&i.Latitude,
+			&i.Longitude,
 			&i.CreatorID,
 			&i.ClosedAt,
 			&i.ReviewCount,
@@ -268,7 +399,7 @@ func (q *Queries) ListShops(ctx context.Context, arg ListShopsParams) ([]ListSho
 }
 
 const listShopsByNewest = `-- name: ListShopsByNewest :many
-SELECT s.id, s.name, s.status, s.moderation_note, s.map_url, s.creator_id, s.closed_at,
+SELECT s.id, s.name, s.status, s.moderation_note, s.map_url, s.latitude, s.longitude, s.creator_id, s.closed_at,
        COALESCE(ss.review_count, 0)::bigint AS review_count,
        ss.average_rating,
        ss.photo_key
@@ -296,6 +427,8 @@ type ListShopsByNewestRow struct {
 	Status         int16
 	ModerationNote pgtype.Text
 	MapURL         pgtype.Text
+	Latitude       pgtype.Float8
+	Longitude      pgtype.Float8
 	CreatorID      *string
 	ClosedAt       pgtype.Timestamptz
 	ReviewCount    int64
@@ -328,6 +461,8 @@ func (q *Queries) ListShopsByNewest(ctx context.Context, arg ListShopsByNewestPa
 			&i.Status,
 			&i.ModerationNote,
 			&i.MapURL,
+			&i.Latitude,
+			&i.Longitude,
 			&i.CreatorID,
 			&i.ClosedAt,
 			&i.ReviewCount,
@@ -345,7 +480,7 @@ func (q *Queries) ListShopsByNewest(ctx context.Context, arg ListShopsByNewestPa
 }
 
 const listShopsByRating = `-- name: ListShopsByRating :many
-SELECT s.id, s.name, s.status, s.moderation_note, s.map_url, s.creator_id, s.closed_at,
+SELECT s.id, s.name, s.status, s.moderation_note, s.map_url, s.latitude, s.longitude, s.creator_id, s.closed_at,
        COALESCE(ss.review_count, 0)::bigint AS review_count,
        ss.average_rating,
        ss.photo_key
@@ -373,6 +508,8 @@ type ListShopsByRatingRow struct {
 	Status         int16
 	ModerationNote pgtype.Text
 	MapURL         pgtype.Text
+	Latitude       pgtype.Float8
+	Longitude      pgtype.Float8
 	CreatorID      *string
 	ClosedAt       pgtype.Timestamptz
 	ReviewCount    int64
@@ -402,6 +539,8 @@ func (q *Queries) ListShopsByRating(ctx context.Context, arg ListShopsByRatingPa
 			&i.Status,
 			&i.ModerationNote,
 			&i.MapURL,
+			&i.Latitude,
+			&i.Longitude,
 			&i.CreatorID,
 			&i.ClosedAt,
 			&i.ReviewCount,
@@ -419,7 +558,7 @@ func (q *Queries) ListShopsByRating(ctx context.Context, arg ListShopsByRatingPa
 }
 
 const listShopsForModeration = `-- name: ListShopsForModeration :many
-SELECT s.id, s.name, s.status, s.moderation_note, s.map_url, s.creator_id, s.closed_at,
+SELECT s.id, s.name, s.status, s.moderation_note, s.map_url, s.latitude, s.longitude, s.creator_id, s.closed_at,
        u.username AS creator_username
 FROM shops s
 LEFT JOIN users u ON u.id = s.creator_id AND u.discarded_at IS NULL
@@ -441,6 +580,8 @@ type ListShopsForModerationRow struct {
 	Status          int16
 	ModerationNote  pgtype.Text
 	MapURL          pgtype.Text
+	Latitude        pgtype.Float8
+	Longitude       pgtype.Float8
 	CreatorID       *string
 	ClosedAt        pgtype.Timestamptz
 	CreatorUsername pgtype.Text
@@ -465,9 +606,55 @@ func (q *Queries) ListShopsForModeration(ctx context.Context, arg ListShopsForMo
 			&i.Status,
 			&i.ModerationNote,
 			&i.MapURL,
+			&i.Latitude,
+			&i.Longitude,
 			&i.CreatorID,
 			&i.ClosedAt,
 			&i.CreatorUsername,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnresolvedShopLocations = `-- name: ListUnresolvedShopLocations :many
+SELECT id, name, status, moderation_note, creator_id, created_at, updated_at, map_url, closed_at, latitude, longitude, location_checked_at
+FROM shops
+WHERE latitude IS NULL
+  AND map_url IS NOT NULL
+  AND location_checked_at IS NULL
+ORDER BY created_at DESC, id DESC
+LIMIT $1
+`
+
+// 地図リンクはあるが座標がまだ解決されておらず、未試行のショップを取得する。
+func (q *Queries) ListUnresolvedShopLocations(ctx context.Context, batchLimit int32) ([]Shop, error) {
+	rows, err := q.db.Query(ctx, listUnresolvedShopLocations, batchLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Shop
+	for rows.Next() {
+		var i Shop
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Status,
+			&i.ModerationNote,
+			&i.CreatorID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.MapURL,
+			&i.ClosedAt,
+			&i.Latitude,
+			&i.Longitude,
+			&i.LocationCheckedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -484,7 +671,7 @@ UPDATE shops
 SET closed_at = $2,
     updated_at = now()
 WHERE id = $1
-RETURNING id, name, status, moderation_note, creator_id, created_at, updated_at, map_url, closed_at
+RETURNING id, name, status, moderation_note, creator_id, created_at, updated_at, map_url, closed_at, latitude, longitude, location_checked_at
 `
 
 type UpdateShopClosedAtParams struct {
@@ -508,8 +695,93 @@ func (q *Queries) UpdateShopClosedAt(ctx context.Context, arg UpdateShopClosedAt
 		&i.UpdatedAt,
 		&i.MapURL,
 		&i.ClosedAt,
+		&i.Latitude,
+		&i.Longitude,
+		&i.LocationCheckedAt,
 	)
 	return i, err
+}
+
+const updateShopDetails = `-- name: UpdateShopDetails :one
+UPDATE shops
+SET name = $2,
+    map_url = $3,
+    latitude = $4,
+    longitude = $5,
+    location_checked_at = $6,
+    updated_at = now()
+WHERE id = $1
+RETURNING id, name, status, moderation_note, creator_id, created_at, updated_at, map_url, closed_at, latitude, longitude, location_checked_at
+`
+
+type UpdateShopDetailsParams struct {
+	ID                string
+	Name              string
+	MapURL            pgtype.Text
+	Latitude          pgtype.Float8
+	Longitude         pgtype.Float8
+	LocationCheckedAt pgtype.Timestamptz
+}
+
+// 管理画面からのショップ編集：name・map_url・座標・座標確認時刻を 1 文で更新する。
+func (q *Queries) UpdateShopDetails(ctx context.Context, arg UpdateShopDetailsParams) (Shop, error) {
+	row := q.db.QueryRow(ctx, updateShopDetails,
+		arg.ID,
+		arg.Name,
+		arg.MapURL,
+		arg.Latitude,
+		arg.Longitude,
+		arg.LocationCheckedAt,
+	)
+	var i Shop
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Status,
+		&i.ModerationNote,
+		&i.CreatorID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.MapURL,
+		&i.ClosedAt,
+		&i.Latitude,
+		&i.Longitude,
+		&i.LocationCheckedAt,
+	)
+	return i, err
+}
+
+const updateShopLocation = `-- name: UpdateShopLocation :exec
+UPDATE shops
+SET latitude = $2,
+    longitude = $3,
+    location_checked_at = $4,
+    updated_at = now()
+WHERE id = $1
+  AND latitude IS NULL
+  AND location_checked_at IS NULL
+  AND map_url IS NOT DISTINCT FROM $5
+`
+
+type UpdateShopLocationParams struct {
+	ID                string
+	Latitude          pgtype.Float8
+	Longitude         pgtype.Float8
+	LocationCheckedAt pgtype.Timestamptz
+	MapURL            pgtype.Text
+}
+
+// バックグラウンドの座標解決：まだ座標も確認時刻も入っておらず、対象とした map_url が変わっていない行だけを更新する。
+// 解決中に管理者が手動で座標や地図リンクを編集していた場合は 0 件更新となり、管理者の編集を上書きしない。
+func (q *Queries) UpdateShopLocation(ctx context.Context, arg UpdateShopLocationParams) error {
+	_, err := q.db.Exec(ctx, updateShopLocation,
+		arg.ID,
+		arg.Latitude,
+		arg.Longitude,
+		arg.LocationCheckedAt,
+		arg.MapURL,
+	)
+	return err
 }
 
 const updateShopName = `-- name: UpdateShopName :one
@@ -518,7 +790,7 @@ SET name = $2,
     map_url = $3,
     updated_at = now()
 WHERE id = $1
-RETURNING id, name, status, moderation_note, creator_id, created_at, updated_at, map_url, closed_at
+RETURNING id, name, status, moderation_note, creator_id, created_at, updated_at, map_url, closed_at, latitude, longitude, location_checked_at
 `
 
 type UpdateShopNameParams struct {
@@ -542,6 +814,9 @@ func (q *Queries) UpdateShopName(ctx context.Context, arg UpdateShopNameParams) 
 		&i.UpdatedAt,
 		&i.MapURL,
 		&i.ClosedAt,
+		&i.Latitude,
+		&i.Longitude,
+		&i.LocationCheckedAt,
 	)
 	return i, err
 }
@@ -552,7 +827,7 @@ SET status = $2,
     moderation_note = $3,
     updated_at = now()
 WHERE id = $1
-RETURNING id, name, status, moderation_note, creator_id, created_at, updated_at, map_url, closed_at
+RETURNING id, name, status, moderation_note, creator_id, created_at, updated_at, map_url, closed_at, latitude, longitude, location_checked_at
 `
 
 type UpdateShopStatusParams struct {
@@ -577,6 +852,9 @@ func (q *Queries) UpdateShopStatus(ctx context.Context, arg UpdateShopStatusPara
 		&i.UpdatedAt,
 		&i.MapURL,
 		&i.ClosedAt,
+		&i.Latitude,
+		&i.Longitude,
+		&i.LocationCheckedAt,
 	)
 	return i, err
 }

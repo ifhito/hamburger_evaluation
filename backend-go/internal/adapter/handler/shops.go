@@ -22,11 +22,13 @@ var msgShopNotFound = apiMsg(keyShopNotFound)
 // ClosedAt は、閉業した時刻(RFC3339)で、閉業していなければ null。moderation の status とは
 // 独立の状態で、閉業した shop も一覧・詳細から隠れない(frontend はバッジの表示にこの値を使う)。
 type shopResponse struct {
-	ID       string  `json:"id"`
-	Name     string  `json:"name"`
-	Status   string  `json:"status"`
-	MapURL   *string `json:"map_url"`
-	ClosedAt *string `json:"closed_at"`
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Status    string   `json:"status"`
+	MapURL    *string  `json:"map_url"`
+	Latitude  *float64 `json:"latitude,omitempty"`
+	Longitude *float64 `json:"longitude,omitempty"`
+	ClosedAt  *string  `json:"closed_at"`
 	shopSummaryResponse
 }
 
@@ -47,14 +49,33 @@ func newShopSummaryResponse(summary domain.ShopSummary) shopSummaryResponse {
 
 // newShopResponse は、一覧に出るショップを、集計つきで wire の形にする(GET /shops と MCP の list_shops が共有する)。
 func newShopResponse(listing domain.ShopListing) shopResponse {
+	lat, lng := formatCoordinates(listing.Location)
 	return shopResponse{
 		ID:                  listing.ID,
 		Name:                listing.Name,
 		Status:              string(listing.Status),
 		MapURL:              listing.MapURL,
+		Latitude:            lat,
+		Longitude:           lng,
 		ClosedAt:            formatClosedAt(listing.ClosedAt),
 		shopSummaryResponse: newShopSummaryResponse(listing.Summary),
 	}
+}
+
+func formatCoordinates(loc *domain.Coordinates) (*float64, *float64) {
+	if loc == nil {
+		return nil, nil
+	}
+	lat, lng := loc.Latitude, loc.Longitude
+	return &lat, &lng
+}
+
+func formatShopMark(mark *domain.ShopMark) *string {
+	if mark == nil {
+		return nil
+	}
+	s := string(*mark)
+	return &s
 }
 
 // shopDetailResponse は GET /shops/{id} の body である
@@ -67,10 +88,15 @@ type shopDetailResponse struct {
 	Status              string               `json:"status"`
 	ModerationNote      *string              `json:"moderation_note"`
 	MapURL              *string              `json:"map_url"`
+	Latitude            *float64             `json:"latitude,omitempty"`
+	Longitude           *float64             `json:"longitude,omitempty"`
 	ClosedAt            *string              `json:"closed_at"`
 	Creator             *userRefResponse     `json:"creator"`
 	Reviews             []shopReviewResponse `json:"reviews"`
 	CanReview           bool                 `json:"can_review"`
+	CanMark             bool                 `json:"can_mark,omitempty"`
+	ViewerMark          *string              `json:"viewer_mark,omitempty"`
+	ViewerVisited       bool                 `json:"viewer_visited,omitempty"`
 	shopSummaryResponse                      // 一覧と同じ集計
 }
 
@@ -196,16 +222,22 @@ func handleGetShop(shops *usecase.Shops) http.HandlerFunc {
 }
 
 func newShopDetailResponse(detail domain.ShopDetail) shopDetailResponse {
+	lat, lng := formatCoordinates(detail.Location)
 	resp := shopDetailResponse{
 		ID:                  detail.ID,
 		Name:                detail.Name,
 		Status:              string(detail.Status),
 		ModerationNote:      detail.ModerationNote,
 		MapURL:              detail.MapURL,
+		Latitude:            lat,
+		Longitude:           lng,
 		ClosedAt:            formatClosedAt(detail.ClosedAt),
 		Creator:             newUserRefResponse(detail.Creator),
 		Reviews:             make([]shopReviewResponse, 0, len(detail.Reviews)),
 		CanReview:           detail.CanReview,
+		CanMark:             detail.CanMark,
+		ViewerMark:          formatShopMark(detail.ViewerMark),
+		ViewerVisited:       detail.ViewerVisited,
 		shopSummaryResponse: newShopSummaryResponse(detail.Summary),
 	}
 	for _, review := range detail.Reviews {

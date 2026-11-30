@@ -7,13 +7,15 @@ import type {
   AdminShop,
   Shop,
   ShopCreateInput,
+  ShopMark,
+  ShopMarkState,
   ShopStatus,
   ShopUpdateInput,
 } from "../api/types";
 
 export { isShopKey };
 
-// 店舗名や公開・閉業状態が変わると、レビュー詳細やバーガー詳細・ランキングに含まれる店舗情報も変わるため併せて再検証する。
+// 店舗名や公開・閉業状態・座標・訪問マークが変わると、一覧・詳細・地図・マイマップも変わるため併せて再検証する。
 async function revalidateShopRelated(
   cache: { keys(): IterableIterator<string> },
   mutate: ReturnType<typeof useSWRConfig>["mutate"],
@@ -31,6 +33,22 @@ export function useCreateShop() {
   return {
     create: async (data: ShopCreateInput): Promise<Shop> => {
       const res = await shopApiClient.post<Shop>("/shops", { shop: data });
+      await revalidateShopRelated(cache, mutate);
+      return res.data;
+    },
+  };
+}
+
+export function useShopMarkMutations() {
+  const { cache, mutate } = useSWRConfig();
+  return {
+    setMark: async (shopId: string, mark: ShopMark): Promise<ShopMarkState> => {
+      const res = await shopApiClient.put<ShopMarkState>(`/shops/${shopId}/mark`, { mark });
+      await revalidateShopRelated(cache, mutate);
+      return res.data;
+    },
+    clearMark: async (shopId: string): Promise<ShopMarkState> => {
+      const res = await shopApiClient.delete<ShopMarkState>(`/shops/${shopId}/mark`);
       await revalidateShopRelated(cache, mutate);
       return res.data;
     },

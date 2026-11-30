@@ -60,6 +60,7 @@ export function ShopListContent({ hideHeading = false, record = false }: { hideH
           onChange={(e) => setDraft({ urlKeyword, value: e.target.value })}
           placeholder={t("shops.list.searchPlaceholder")}
         />
+        <LinkButton to="/shops/map">{t("shops.list.openMap")}</LinkButton>
         {user?.canModerate && <LinkButton to="/admin/shops">{t("shops.list.moderate")}</LinkButton>}
         {user && (
           <LinkButton variant="primary" to="/shops/new">

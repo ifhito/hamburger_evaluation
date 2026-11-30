@@ -19,6 +19,7 @@
     "camelcase-keys": "^10.0.2",
     "i18next": "^26.0.6",
     "jotai": "^2.19.1",
+    "leaflet": "^1.9.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-hook-form": "^7.72.1",

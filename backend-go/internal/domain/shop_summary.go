@@ -24,7 +24,11 @@ func RoundAverageRating(average float64) float64 {
 }
 
 // ShopListing は、一覧に出るショップと、その集計である。
+// 地図一覧などでは閲覧者ごとの訪問状態(ViewerMark / ViewerVisited / CanMark)も添える。
 type ShopListing struct {
 	Shop
-	Summary ShopSummary
+	Summary       ShopSummary
+	ViewerMark    *ShopMark
+	ViewerVisited bool
+	CanMark       bool
 }

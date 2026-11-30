@@ -11,6 +11,7 @@ import McpGuidePage from '../../domains/mcp/pages/McpGuidePage'
 import AboutPage from '../../domains/about/pages/AboutPage'
 import HomePage from '../../domains/home/pages/HomePage'
 import ShopListPage from '../../domains/shops/pages/ShopListPage'
+import ShopMapPage from '../../domains/shops/pages/ShopMapPage'
 import ShopDetailPage from '../../domains/shops/pages/ShopDetailPage'
 import ShopNewPage from '../../domains/shops/pages/ShopNewPage'
 import AdminShopListPage from '../../domains/shops/pages/admin/AdminShopListPage'
@@ -38,6 +39,7 @@ export const router = createBrowserRouter([
   { path: '/about', element: <AboutPage /> },
   { path: '/mcp', element: <McpGuidePage /> },
   { path: '/shops', element: <ShopListPage /> },
+  { path: '/shops/map', element: <ShopMapPage /> },
   { path: '/shops/:id', element: <ShopDetailPage /> },
   { path: '/reviews', element: <ReviewListPage /> },
   { path: '/reviews/:id', element: <ReviewDetailPage /> },

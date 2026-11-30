@@ -34,6 +34,14 @@
   padding: 28px 0 8px;
 }
 
+.markRow {
+  margin: 8px 0 16px;
+}
+
+.mapBlock {
+  margin: 16px 0 24px;
+}
+
 .name {
   font-size: 36px;
   font-weight: 700;

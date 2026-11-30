@@ -1,0 +1,301 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.backRow {
+  margin-bottom: 16px;
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.title {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--ui-text);
+}
+
+.lead {
+  font-size: 15px;
+  color: var(--ui-text-muted);
+}
+
+.searchPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg);
+}
+
+.areaForm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.input {
+  composes: input from '../../../components/ui/field.module.css';
+  flex: 1;
+  min-width: 210px;
+}
+
+.candidateRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.candidateChip {
+  appearance: none;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface-2);
+  color: var(--ui-text);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  cursor: pointer;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.candidateChip:hover {
+  border-color: var(--ui-control-border);
+}
+
+.filterRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.keywordInput {
+  composes: input from '../../../components/ui/field.module.css';
+  flex: 1;
+  min-width: 180px;
+}
+
+.filterPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pill {
+  appearance: none;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pillActive {
+  background: var(--ui-text);
+  border-color: var(--ui-text);
+  color: var(--ui-bg);
+}
+
+.mapStage {
+  position: relative;
+}
+
+.floatingAction {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 410;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  border-radius: 999px;
+}
+
+.metaBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--ui-text-muted);
+}
+
+.resultCount {
+  font-weight: 700;
+  color: var(--ui-text);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+}
+
+.dotVisited {
+  background: #15803d;
+}
+
+.dotWant {
+  background: #1d4ed8;
+}
+
+.dotDefault {
+  background: #e05c00;
+}
+
+.emptyBox {
+  padding: 28px 20px;
+  text-align: center;
+  border-radius: var(--ui-radius);
+  border: 1px dashed var(--ui-border);
+  color: var(--ui-text-muted);
+  background: var(--ui-bg);
+}
+
+.cardGrid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg);
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.cardSelected {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px rgba(224, 92, 0, 0.18);
+}
+
+.cardTop {
+  display: flex;
+  gap: 14px;
+}
+
+.thumb {
+  width: 76px;
+  height: 76px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.thumbFallback {
+  width: 76px;
+  height: 76px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  background: var(--ui-surface-2);
+  color: var(--ui-text-muted);
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 4px;
+}
+
+.cardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.shopName {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.shopName a {
+  color: var(--ui-text);
+}
+
+.ratingRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.reviewCount,
+.noReviews {
+  font-size: 13px;
+  color: var(--ui-text-muted);
+}
+
+.cardFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ui-border);
+}
+
+.detailLink {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
+@media (max-width: 760px) {
+  .title {
+    font-size: 24px;
+  }
+
+  .cardGrid {
+    grid-template-columns: 1fr;
+  }
+}

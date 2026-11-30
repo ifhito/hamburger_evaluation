@@ -11,6 +11,7 @@ import { ShopPosterCard } from "../../shops/components/ShopPosterCard";
 import { useRatingRange } from "../../reviews/hooks/useRatingRange";
 import { Alert } from "../../../components/ui/Alert";
 import { Button } from "../../../components/ui/Button";
+import { LinkButton } from "../../../components/ui/LinkButton";
 import { EmptyState, Loading } from "../../../components/ui/states";
 import { Layout } from "../../../components/Layout";
 import styles from "./home.module.css";
@@ -65,6 +66,7 @@ export default function HomePage() {
                 placeholder={t("shops.list.searchPlaceholder")}
               />
               <Button type="submit">{t("home.hero.searchButton")}</Button>
+              <LinkButton to="/shops/map">{t("home.hero.mapButton")}</LinkButton>
             </form>
           </div>
         </div>

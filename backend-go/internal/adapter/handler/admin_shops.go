@@ -19,8 +19,11 @@ var msgForbidden = apiMsg(keyForbidden)
 // domain.ValidateMapURL がそれを「リンクなし」として扱う。
 type shopParamsRequest struct {
 	Shop struct {
-		Name   string `json:"name"`
-		MapURL string `json:"map_url"`
+		Name          string   `json:"name"`
+		MapURL        string   `json:"map_url"`
+		Latitude      *float64 `json:"latitude"`
+		Longitude     *float64 `json:"longitude"`
+		ClearLocation bool     `json:"clear_location"`
 	} `json:"shop"`
 }
 
@@ -39,6 +42,8 @@ type adminShopResponse struct {
 	Status         string           `json:"status"`
 	ModerationNote *string          `json:"moderation_note"`
 	MapURL         *string          `json:"map_url"`
+	Latitude       *float64         `json:"latitude,omitempty"`
+	Longitude      *float64         `json:"longitude,omitempty"`
 	ClosedAt       *string          `json:"closed_at"`
 	Creator        *userRefResponse `json:"creator"`
 	// CanApprove・CanReject は、承認・却下の操作を画面が提示してよいか（domain が判断する）。
@@ -51,12 +56,15 @@ type adminShopResponse struct {
 }
 
 func newAdminShopResponse(detail domain.ShopDetail) adminShopResponse {
+	lat, lng := formatCoordinates(detail.Location)
 	return adminShopResponse{
 		ID:             detail.ID,
 		Name:           detail.Name,
 		Status:         string(detail.Status),
 		ModerationNote: detail.ModerationNote,
 		MapURL:         detail.MapURL,
+		Latitude:       lat,
+		Longitude:      lng,
 		ClosedAt:       formatClosedAt(detail.ClosedAt),
 		Creator:        newUserRefResponse(detail.Creator),
 		CanApprove:     detail.Shop.CanBeApproved(),
@@ -122,7 +130,7 @@ func handleCreateShop(shops *usecase.Shops) http.HandlerFunc {
 		if !decodeJSON(w, r, &req) {
 			return
 		}
-		detail, err := shops.Create(r.Context(), viewer, req.Shop.Name, req.Shop.MapURL)
+		detail, err := shops.CreateWithLocation(r.Context(), viewer, req.Shop.Name, req.Shop.MapURL, req.Shop.Latitude, req.Shop.Longitude)
 		if err != nil {
 			writeShopModerationError(w, r, "create", err)
 			return
@@ -173,7 +181,7 @@ func handleAdminUpdateShop(shops *usecase.Shops) http.HandlerFunc {
 		if !decodeJSON(w, r, &req) {
 			return
 		}
-		detail, err := shops.AdminUpdateName(r.Context(), viewer, id, req.Shop.Name, req.Shop.MapURL)
+		detail, err := shops.AdminUpdateDetails(r.Context(), viewer, id, req.Shop.Name, req.Shop.MapURL, req.Shop.Latitude, req.Shop.Longitude, req.Shop.ClearLocation)
 		if err != nil {
 			writeShopModerationError(w, r, "admin update", err)
 			return

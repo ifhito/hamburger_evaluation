@@ -61,6 +61,63 @@ func Shop(id string, name string, status int16, note pgtype.Text, mapURL pgtype.
 	return shop, nil
 }
 
+// Coordinates は、sqlc の NULL 許容な緯度・経度列を domain.Coordinates に変換する。
+func Coordinates(latitude, longitude pgtype.Float8) *domain.Coordinates {
+	if !latitude.Valid || !longitude.Valid {
+		return nil
+	}
+	return &domain.Coordinates{
+		Latitude:  latitude.Float64,
+		Longitude: longitude.Float64,
+	}
+}
+
+// ShopWithLocation は、座標つきの shop 行を domain.Shop に変換する。
+func ShopWithLocation(id string, name string, status int16, note pgtype.Text, mapURL pgtype.Text, latitude, longitude pgtype.Float8, creatorID *string, closedAt pgtype.Timestamptz) (domain.Shop, error) {
+	shop, err := Shop(id, name, status, note, mapURL, creatorID, closedAt)
+	if err != nil {
+		return domain.Shop{}, err
+	}
+	shop.Location = Coordinates(latitude, longitude)
+	return shop, nil
+}
+
+// ShopMarkCode は domain.ShopMark を smallint の保存用コード(1=visited、2=want_to_go)に変換する。
+func ShopMarkCode(mark domain.ShopMark) (int16, error) {
+	switch mark {
+	case domain.ShopMarkVisited:
+		return 1, nil
+	case domain.ShopMarkWantToGo:
+		return 2, nil
+	default:
+		return 0, fmt.Errorf("unknown shop mark %q", mark)
+	}
+}
+
+// ShopMark は smallint の保存用コード(0=未記録、1=visited、2=want_to_go)を *domain.ShopMark に変換する。
+func ShopMark(code int16) (*domain.ShopMark, error) {
+	switch code {
+	case 0:
+		return nil, nil
+	case 1:
+		m := domain.ShopMarkVisited
+		return &m, nil
+	case 2:
+		m := domain.ShopMarkWantToGo
+		return &m, nil
+	default:
+		return nil, fmt.Errorf("unknown shop mark code %d", code)
+	}
+}
+
+// NullableShopMark は NULL 許容な smallint 列を *domain.ShopMark に変換する。
+func NullableShopMark(code pgtype.Int2) (*domain.ShopMark, error) {
+	if !code.Valid {
+		return nil, nil
+	}
+	return ShopMark(code.Int16)
+}
+
 // ShopReviewBurger は、stats つき burger の sqlc のカラムを domain の
 // ペイロードに変換する。stats のカラムは LEFT JOIN 由来で NULL になりうる。
 func ShopReviewBurger(id string, name string, averageRating pgtype.Float8, reviewCount pgtype.Int8, weightedScore, confidence pgtype.Float8) domain.ShopReviewBurger {

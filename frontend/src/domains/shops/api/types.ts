@@ -1,6 +1,7 @@
 import type { Review } from "../../reviews/api/types";
 
 export type ShopStatus = "pending" | "active" | "rejected";
+export type ShopMark = "visited" | "want_to_go";
 
 export interface Shop {
   id: string;
@@ -13,6 +14,9 @@ export interface Shop {
   reviewCount: number;
   // 地図へのリンク(Google マップの共有リンクなど)。未設定なら null。
   mapUrl: string | null;
+  // 緯度・経度。未設定の店舗では省略または null。
+  latitude?: number | null;
+  longitude?: number | null;
   // 閉業した日時(ISO8601)。閉業していなければ null。status(審査の状態)とは独立した値。
   closedAt: string | null;
 }
@@ -28,6 +32,10 @@ export interface ShopDetail extends Shop {
   reviews: Review[];
   // 閲覧者がこの shop にレビューを書けるか。backend が返す(匿名は false)。
   canReview: boolean;
+  // 閲覧者がこの shop に「行った／行きたい」を記録できるか。backend が返す。
+  canMark?: boolean;
+  viewerMark?: ShopMark | null;
+  viewerVisited?: boolean;
 }
 
 export interface AdminShop extends Shop {
@@ -40,12 +48,59 @@ export interface AdminShop extends Shop {
   canReopen: boolean;
 }
 
+export interface MapShop {
+  id: string;
+  name: string;
+  status: ShopStatus;
+  mapUrl: string | null;
+  closedAt: string | null;
+  latitude: number;
+  longitude: number;
+  photoUrl: string | null;
+  averageRating: number | null;
+  reviewCount: number;
+  canMark: boolean;
+  viewerMark: ShopMark | null;
+  viewerVisited: boolean;
+}
+
+export interface MapBounds {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+}
+
+export interface ShopMarkState {
+  shopId: string;
+  viewerMark: ShopMark | null;
+  manualMark: ShopMark | null;
+  viewerVisited: boolean;
+}
+
+export interface LocationCandidate {
+  displayName: string;
+  latitude: number;
+  longitude: number;
+}
+
+export interface ResolvedLocation {
+  resolved: boolean;
+  latitude: number | null;
+  longitude: number | null;
+}
+
 export interface ShopCreateInput {
   name: string;
   mapUrl: string;
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 export interface ShopUpdateInput {
   name: string;
   mapUrl: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  clearLocation?: boolean;
 }
