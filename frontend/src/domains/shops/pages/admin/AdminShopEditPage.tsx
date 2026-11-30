@@ -14,6 +14,8 @@ import { Loading } from "../../../../components/ui/states";
 import { TextField } from "../../../../components/ui/TextField";
 import { TextLink } from "../../../../components/ui/TextLink";
 import { Layout } from "../../../../components/Layout";
+import { ShopLocationPicker } from "../../components/ShopLocationPicker";
+import type { ShopUpdateInput } from "../../api/types";
 import styles from "./adminShopEdit.module.css";
 
 export default function AdminShopEditPage() {
@@ -29,11 +31,25 @@ export default function AdminShopEditPage() {
   const { register, handleSubmit, reset, watch } = useShopForm();
   const textLimits = useMeta().data?.text;
 
+  const [coordDraft, setCoordDraft] = useState<{
+    shopId: string | undefined;
+    value: { latitude: number; longitude: number } | null;
+  } | null>(null);
+
+  const initialCoords =
+    shop && shop.latitude != null && shop.longitude != null
+      ? { latitude: shop.latitude, longitude: shop.longitude }
+      : null;
+  const coordinates =
+    coordDraft !== null && coordDraft.shopId === shop?.id ? coordDraft.value : initialCoords;
+
   // shop は詳細(SWR)の「オブジェクト」なので、バックグラウンドの再取得のたびに、値が同じでも
   // 参照が変わる。依存を shop?.id(変わらない識別子)にして、同じショップの再取得では reset せず、入力中の
   // 内容(打ちかけの新しい名前)を、無言で消さないようにする。
   useEffect(() => {
-    if (shop) reset({ name: shop.name, mapUrl: shop.mapUrl ?? "" });
+    if (shop) {
+      reset({ name: shop.name, mapUrl: shop.mapUrl ?? "" });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shop?.id, reset]);
 
@@ -44,7 +60,14 @@ export default function AdminShopEditPage() {
     setServerError(null);
     setIsSubmitting(true);
     try {
-      await update(data);
+      const payload: ShopUpdateInput = { name: data.name, mapUrl: data.mapUrl };
+      if (coordinates) {
+        payload.latitude = coordinates.latitude;
+        payload.longitude = coordinates.longitude;
+      } else if (initialCoords !== null) {
+        payload.clearLocation = true;
+      }
+      await update(payload);
       void navigate("/admin/shops");
     } catch (e) {
       setServerError(e instanceof ApiError ? e.messages : [t("shops.admin.editError")]);
@@ -79,6 +102,11 @@ export default function AdminShopEditPage() {
               optional={t("shops.admin.optional")}
               placeholder={t("shops.new.mapUrlPlaceholder")}
               {...register("mapUrl")}
+            />
+            <ShopLocationPicker
+              mapUrl={watch("mapUrl")}
+              coordinates={coordinates}
+              onChange={(next) => setCoordDraft({ shopId: shop.id, value: next })}
             />
             <div className={styles.actions}>
               <Button type="submit" wide isLoading={isSubmitting}>

@@ -1,0 +1,70 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.compactWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip {
+  appearance: none;
+  border: 1px solid var(--ui-control-border);
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font-family: var(--ui-font);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 7px 13px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.chip:hover:not(:disabled) {
+  background: var(--ui-surface-2);
+}
+
+.chip:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.chipVisited {
+  background: #15803d;
+  border-color: #15803d;
+  color: #ffffff;
+}
+
+.chipVisited:hover:not(:disabled) {
+  background: #166534;
+}
+
+.chipWant {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+
+.chipWant:hover:not(:disabled) {
+  background: #1e40af;
+}
+
+.hint {
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+
+.signInRow {
+  font-size: 14px;
+}

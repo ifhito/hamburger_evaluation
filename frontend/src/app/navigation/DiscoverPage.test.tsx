@@ -7,6 +7,7 @@ import { cleanup, click, mount, need } from '../../test/dom'
 import DiscoverPage from './DiscoverPage'
 vi.mock('../../domains/auth/AuthProvider', () => ({ useAuth: () => ({ user: null }) }))
 vi.mock('../../domains/shops/pages/ShopListPage', () => ({ ShopListContent: () => <p>Shop results</p> }))
+vi.mock('../../domains/shops/pages/ShopMapPage', () => ({ ShopMapContent: () => <p>Map results</p> }))
 vi.mock('../../domains/burgers/pages/BurgerListPage', () => ({ BurgerListContent: () => <p>Burger results</p> }))
 vi.mock('../../domains/reviews/pages/ReviewListPage', () => ({ ReviewListContent: () => <p>Review results</p> }))
 afterEach(cleanup)

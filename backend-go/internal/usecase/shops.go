@@ -20,6 +20,9 @@ const ShopSortNewest ShopSort = "newest"
 // ShopSortRating は平均評価降順を指定し、未評価の店舗を最後に並べる。
 const ShopSortRating ShopSort = "rating"
 
+// DefaultMapShopLimit は地図検索で 1 回に返すピンの最大件数である。
+const DefaultMapShopLimit int32 = 300
+
 // ShopQuery は shops 向けの consumer 側の読み取りの契約である。
 // 実装は visibility の記述子を SQL のパラメータに変換し（ルール自体は
 // domain.ShopVisibility にある）、smallint の status のエンコードを自分の
@@ -27,45 +30,64 @@ const ShopSortRating ShopSort = "rating"
 // domain.ErrShopNotFound を返す。読み取り専用で、書き込みのメソッドは
 // 置かない（書き込みは domain.Shops を通す）。
 type ShopQuery interface {
-	// ListShops は、keyword に一致する見える shop を、集計(件数・評価の平均・ショップの
-	// 写真のキー)つきで返す（keyword は name のリテラルな部分文字列で、大文字小文字を区別しない。空ならすべてに
-	// 一致する）。並び順は sort で選ぶ：newest は新着順、rating は平均評価降順、それ以外
-	// （ゼロ値を含む）は name 昇順・id 昇順（既定の店名順）。集計は、保存された値(shop_stats)を、同じクエリで添える(shop の件数に比例してクエリを増やさない。
-	// まだ集計されていない shop は、空の集計(件数 0・平均と写真は nil))。集計の意味は domain.CalculateShopStat が
-	// 定義し、レビューの書き込みのあとに、バックグラウンドのワーカーが計算し直す(結果整合)。
-	// 2 つ目の戻り値は、offset+limit 件より後ろにも見える shop があるか（has_more）で、実装は limit+1 件を
-	// 取得して判定する。
 	ListShops(ctx context.Context, vis domain.ShopVisibility, keyword string, sort ShopSort, limit, offset int32) ([]domain.ShopListing, bool, error)
-	// GetShopWithCreator は shop とその creator を、集計(保存された値。ListShops と同じ)つきで返す。
-	// Reviews は空のままである。
 	GetShopWithCreator(ctx context.Context, id string) (domain.ShopDetail, error)
-	// ListShopReviews は、shop の burger に対する discard されていない review
-	// （author が discard 済みの user である review は除く）を、新しい順に
-	// 返す（created_at desc、id desc）。
 	ListShopReviews(ctx context.Context, shopID string) ([]domain.ShopReview, error)
-	// ListShopsForModeration は、creator つきのすべての shop（Reviews は
-	// 空のまま）を新しい順（created_at desc、id desc）に返す。任意で 1 つの
-	// status に絞り込める（nil = すべて）。limit+1 件を取得して次ページの有無も返す。
 	ListShopsForModeration(ctx context.Context, status *domain.ShopStatus, limit, offset int32) ([]domain.ShopDetail, bool, error)
 }
 
-// Shops は shop の use case を実装する。公開の一覧と詳細、ユーザーによる
+// ShopMapQuery は地図検索と座標未解決ショップ取得のための読み取り契約である。
+type ShopMapQuery interface {
+	ListMapShops(ctx context.Context, vis domain.ShopVisibility, markUserID *string, keyword string, bounds *domain.BoundingBox, limit int32) ([]domain.ShopListing, error)
+	ListUnresolvedShopLocations(ctx context.Context, limit int32) ([]domain.Shop, error)
+}
+
+// MapURLResolver は短縮 URL などの地図リンクから緯度・経度を解決する外部ポートである。
+type MapURLResolver interface {
+	ResolveMapURL(ctx context.Context, rawURL string) (*domain.Coordinates, error)
+}
+
+// ShopsOption は NewShops の省略可能な設定である。
+type ShopsOption func(*Shops)
+
+// WithShopMapQuery は地図検索クエリを設定する。
+func WithShopMapQuery(q ShopMapQuery) ShopsOption {
+	return func(s *Shops) { s.mapQuery = q }
+}
+
+// WithShopVisitQuery はショップ詳細に閲覧者の訪問状態を添える読み取りクエリを設定する。
+func WithShopVisitQuery(q ShopMarkQuery) ShopsOption {
+	return func(s *Shops) { s.visitQuery = q }
+}
+
+// WithMapURLResolver は地図リンクからの座標自動解決を設定する。
+func WithMapURLResolver(r MapURLResolver) ShopsOption {
+	return func(s *Shops) { s.resolver = r }
+}
+
+// Shops は shop の use case を実装する。公開の一覧と詳細、地図検索、ユーザーによる
 // 投稿、そして admin による moderation である。読み取りは query、書き込みは
 // domain の書き込みオブジェクト（domain.Shops）だけを通し、repository には依存しない。
 type Shops struct {
-	query  ShopQuery
-	shops  *domain.Shops
-	photos PhotoURLs
+	query      ShopQuery
+	mapQuery   ShopMapQuery
+	visitQuery ShopMarkQuery
+	resolver   MapURLResolver
+	shops      *domain.Shops
+	photos     PhotoURLs
 }
 
 // NewShops は shop の use case を配線する。photos(ショップの写真のキーを公開 URL に直す写真の保存先)は
-// non-nil でなければならない(本番では disk か S3、テストでは fake)。渡し忘れて、写真の URL が黙って
-// null になることのないよう、nil の photos は、ここで fail-loud する(NewReviews と同じ)。
-func NewShops(query ShopQuery, shops *domain.Shops, photos PhotoURLs) *Shops {
+// non-nil でなければならない。
+func NewShops(query ShopQuery, shops *domain.Shops, photos PhotoURLs, opts ...ShopsOption) *Shops {
 	if photos == nil {
 		panic("usecase.NewShops: nil PhotoURLs")
 	}
-	return &Shops{query: query, shops: shops, photos: photos}
+	s := &Shops{query: query, shops: shops, photos: photos}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // withPhotoURL は、集計の写真のキーを公開 URL に直す(写真がないときは nil)。
@@ -78,9 +100,7 @@ func (s *Shops) withPhotoURL(summary domain.ShopSummary) domain.ShopSummary {
 }
 
 // List は、viewer（nil = 匿名）から見える shop のうち keyword に一致する
-// ものを、sort の並び順で（newest = 新着順、rating = 平均評価順、それ以外 = 店名順）ページネーションして
-// 返す。範囲外の page/perPage は、エラーにせず clampPage の規則で補正される（page < 1 は 1、
-// perPage < 1 は 20、perPage の上限は 100）。2 つ目の戻り値は、次のページがあるか（has_more）である。
+// ものを、sort の並び順でページネーションして返す。
 func (s *Shops) List(ctx context.Context, viewer *domain.User, keyword string, sort ShopSort, page, perPage int) ([]domain.ShopListing, bool, error) {
 	limit, offset := clampPage(page, perPage)
 	listings, hasMore, err := s.query.ListShops(ctx, domain.ShopVisibilityFor(viewer), keyword, sort, limit, offset)
@@ -93,10 +113,28 @@ func (s *Shops) List(ctx context.Context, viewer *domain.User, keyword string, s
 	return listings, hasMore, nil
 }
 
-// Get は、viewer が見てよいときに shop の詳細（creator と review を含む）を
-// 返す。存在しない shop と隠された shop は、どちらも domain.ErrShopNotFound を
-// 返すので、存在の有無は漏れない。CanReview には、viewer（nil = 匿名）が
-// この shop に review を投稿できるか（domain の reviewable ルール）を設定する。
+// ListForMap は、座標を持つ可視のショップを表示範囲とキーワードで絞り込んで返す。
+func (s *Shops) ListForMap(ctx context.Context, viewer *domain.User, keyword string, bounds *domain.BoundingBox) ([]domain.ShopListing, error) {
+	if s.mapQuery == nil {
+		return []domain.ShopListing{}, nil
+	}
+	var markUserID *string
+	if viewer != nil {
+		id := viewer.ID
+		markUserID = &id
+	}
+	listings, err := s.mapQuery.ListMapShops(ctx, domain.ShopVisibilityFor(viewer), markUserID, keyword, bounds, DefaultMapShopLimit)
+	if err != nil {
+		return nil, fmt.Errorf("list map shops: %w", err)
+	}
+	for i := range listings {
+		listings[i].Summary = s.withPhotoURL(listings[i].Summary)
+		listings[i].CanMark = listings[i].Shop.CanBeMarkedByViewer(viewer)
+	}
+	return listings, nil
+}
+
+// Get は、viewer が見てよいときに shop の詳細（creator と review を含む）を返す。
 func (s *Shops) Get(ctx context.Context, viewer *domain.User, id string) (domain.ShopDetail, error) {
 	detail, err := s.query.GetShopWithCreator(ctx, id)
 	if err != nil {
@@ -118,24 +156,56 @@ func (s *Shops) Get(ctx context.Context, viewer *domain.User, id string) (domain
 	detail.Reviews = reviews
 	detail.CanReview = detail.CanBeReviewedByViewer(viewer)
 	detail.Summary = s.withPhotoURL(detail.Summary)
+
+	if s.visitQuery != nil {
+		detail.CanMark = detail.Shop.CanBeMarkedByViewer(viewer)
+		if viewer != nil {
+			reviewCount, manualMark, err := s.visitQuery.GetViewerShopVisitState(ctx, viewer.ID, id)
+			if err != nil {
+				return domain.ShopDetail{}, fmt.Errorf("get viewer shop visit state: %w", err)
+			}
+			eff := domain.EffectiveVisitStatus(reviewCount, manualMark)
+			detail.ViewerMark = eff
+			detail.ViewerVisited = eff != nil && *eff == domain.ShopMarkVisited
+		}
+	}
 	return detail, nil
 }
 
-// Create は viewer に代わって新しい shop を投稿する。shop は pending で
-// 始まり（後で moderator が activate する）、viewer が creator として
-// 記録される。空白の name は、domain の *ValidationError をそのまま返す。mapURL は
-// 任意の地図リンクで、domain.ValidateMapURL の規則に従う。
+// Create は viewer に代わって新しい shop を投稿する。
 func (s *Shops) Create(ctx context.Context, viewer domain.User, name string, mapURL string) (domain.ShopDetail, error) {
+	return s.CreateWithLocation(ctx, viewer, name, mapURL, nil, nil)
+}
+
+// CreateWithLocation は任意の緯度・経度(または地図リンクからの自動抽出)つきで新しい shop を投稿する。
+func (s *Shops) CreateWithLocation(ctx context.Context, viewer domain.User, name string, mapURL string, latitude, longitude *float64) (domain.ShopDetail, error) {
 	shop, err := domain.NewShopSubmission(name, viewer.ID, mapURL)
 	if err != nil {
 		return domain.ShopDetail{}, err
+	}
+	explicitLoc, err := domain.ValidateOptionalCoordinates(latitude, longitude)
+	if err != nil {
+		return domain.ShopDetail{}, err
+	}
+	now := time.Now().UTC()
+	if explicitLoc != nil {
+		shop = shop.WithLocation(explicitLoc).WithLocationCheckedAt(&now)
+	} else if shop.Location != nil {
+		shop = shop.WithLocationCheckedAt(&now)
+	} else if shop.MapURL != nil && s.resolver != nil {
+		resolveCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		resolved, resolveErr := s.resolver.ResolveMapURL(resolveCtx, *shop.MapURL)
+		cancel()
+		if resolveErr == nil {
+			// 座標が取れた場合も、URL自体に座標が含まれないと確定した場合(nil, nil)も確認済み時刻を記録する。
+			// 一時的な通信失敗(resolveErr != nil)のときだけ nil のまま残し、バックグラウンドワーカーに委ねる。
+			shop = shop.WithLocation(resolved).WithLocationCheckedAt(&now)
+		}
 	}
 	created, err := s.shops.Create(ctx, shop)
 	if err != nil {
 		return domain.ShopDetail{}, fmt.Errorf("create shop: %w", err)
 	}
-	// creator は viewer 自身なので、レスポンスの ref は、join で行を
-	// 再取得せずに、ここで組み立てる。
 	return domain.ShopDetail{
 		Shop:    created,
 		Creator: &domain.UserRef{ID: viewer.ID, Username: viewer.Username},
@@ -143,9 +213,7 @@ func (s *Shops) Create(ctx context.Context, viewer domain.User, name string, map
 }
 
 // AdminList は moderation 画面向けに shop を新しい順でページングして返し、
-// API の status 文字列で任意に絞り込む。未知の status はエラーにならず、
-// 何にも一致しない（Rails の where(status: unknown) と同様）。
-// admin でない viewer には domain.ErrForbidden を返す。
+// API の status 文字列で任意に絞り込む。
 func (s *Shops) AdminList(ctx context.Context, viewer domain.User, status string, page, perPage int) ([]domain.ShopDetail, bool, error) {
 	if !viewer.CanModerate() {
 		return nil, false, domain.ErrForbidden
@@ -167,10 +235,7 @@ func (s *Shops) AdminList(ctx context.Context, viewer domain.User, status string
 	return shops, hasMore, nil
 }
 
-// AdminUpdateName は shop の名前(と地図リンク)を変更する（唯一の moderation 編集、Rails
-// parity）。admin でない viewer には、どの id が存在するかを探れないよう、
-// lookup の前に domain.ErrForbidden を返す。空白の name は
-// *ValidationError であり、mapURL は domain.ValidateMapURL の規則に従う。
+// AdminUpdateName は shop の名前(と地図リンク)を変更する。
 func (s *Shops) AdminUpdateName(ctx context.Context, viewer domain.User, id string, name string, mapURL string) (domain.ShopDetail, error) {
 	if !viewer.CanModerate() {
 		return domain.ShopDetail{}, domain.ErrForbidden
@@ -182,9 +247,6 @@ func (s *Shops) AdminUpdateName(ctx context.Context, viewer domain.User, id stri
 	if err != nil {
 		return domain.ShopDetail{}, err
 	}
-	// fetch はレスポンス用の creator（と、未知の id に対する 404）を
-	// 供給する。書き込み自体は name と map_url のカラムにしか触れないので、並行する
-	// status の変更を元に戻すことはない。
 	detail, err := s.query.GetShopWithCreator(ctx, id)
 	if err != nil {
 		return domain.ShopDetail{}, fmt.Errorf("admin update shop name: %w", err)
@@ -197,9 +259,66 @@ func (s *Shops) AdminUpdateName(ctx context.Context, viewer domain.User, id stri
 	return detail, nil
 }
 
-// Approve は shop を activate し、moderation note を消去して（domain の
-// 遷移）、公開して見えるようにする。admin でない viewer には、lookup の前に
-// domain.ErrForbidden を返す。
+// AdminUpdateDetails は管理画面からのショップ編集(名前・地図リンク・座標の指定または消去)を処理する。
+func (s *Shops) AdminUpdateDetails(ctx context.Context, viewer domain.User, id string, name string, mapURL string, latitude, longitude *float64, clearLocation bool) (domain.ShopDetail, error) {
+	if !viewer.CanModerate() {
+		return domain.ShopDetail{}, domain.ErrForbidden
+	}
+	if err := domain.ValidateShopName(name); err != nil {
+		return domain.ShopDetail{}, err
+	}
+	normalizedMapURL, err := domain.ValidateMapURL(mapURL)
+	if err != nil {
+		return domain.ShopDetail{}, err
+	}
+	var explicitLoc *domain.Coordinates
+	if !clearLocation {
+		explicitLoc, err = domain.ValidateOptionalCoordinates(latitude, longitude)
+		if err != nil {
+			return domain.ShopDetail{}, err
+		}
+	}
+	detail, err := s.query.GetShopWithCreator(ctx, id)
+	if err != nil {
+		return domain.ShopDetail{}, fmt.Errorf("admin update shop details: %w", err)
+	}
+
+	now := time.Now().UTC()
+	nextLoc := detail.Location
+	var nextCheckedAt *time.Time = &now
+
+	switch {
+	case clearLocation:
+		nextLoc = nil
+	case explicitLoc != nil:
+		nextLoc = explicitLoc
+	case normalizedMapURL != nil && (detail.MapURL == nil || *detail.MapURL != *normalizedMapURL || detail.Location == nil):
+		if extracted := domain.ExtractCoordinatesFromMapURL(*normalizedMapURL); extracted != nil {
+			nextLoc = extracted
+		} else if s.resolver != nil {
+			resolveCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			resolved, resolveErr := s.resolver.ResolveMapURL(resolveCtx, *normalizedMapURL)
+			cancel()
+			if resolveErr == nil {
+				nextLoc = resolved
+			} else {
+				// 一時的な通信エラーのときだけ未確認に戻し、バックグラウンドワーカーに再試行を任せる
+				nextCheckedAt = nil
+			}
+		} else {
+			nextCheckedAt = nil
+		}
+	}
+
+	updated, err := s.shops.UpdateDetails(ctx, id, name, normalizedMapURL, nextLoc, nextCheckedAt)
+	if err != nil {
+		return domain.ShopDetail{}, fmt.Errorf("admin update shop details: %w", err)
+	}
+	detail.Shop = updated
+	return detail, nil
+}
+
+// Approve は shop を activate し、moderation note を消去して公開して見えるようにする。
 func (s *Shops) Approve(ctx context.Context, viewer domain.User, id string) (domain.ShopDetail, error) {
 	if !viewer.CanModerate() {
 		return domain.ShopDetail{}, domain.ErrForbidden
@@ -207,9 +326,7 @@ func (s *Shops) Approve(ctx context.Context, viewer domain.User, id string) (dom
 	return s.moderate(ctx, id, domain.Shop.Approve)
 }
 
-// Reject は、任意の moderation note つきで shop を reject し、公開の一覧から
-// 隠す。admin でない viewer には、lookup の前に domain.ErrForbidden を返す。
-// note が上限を超えるときは、lookup の前に *domain.ValidationError（422）を返す。
+// Reject は、任意の moderation note つきで shop を reject し、公開の一覧から隠す。
 func (s *Shops) Reject(ctx context.Context, viewer domain.User, id string, note *string) (domain.ShopDetail, error) {
 	if !viewer.CanModerate() {
 		return domain.ShopDetail{}, domain.ErrForbidden
@@ -222,10 +339,7 @@ func (s *Shops) Reject(ctx context.Context, viewer domain.User, id string, note 
 	})
 }
 
-// Close は active でまだ閉業していない shop を閉業にする（closed_at を今にする）。閉業した
-// shop は、status に関わらず review を受け付けなくなる（domain.Shop.CanBeReviewedBy）。
-// admin でない viewer には、lookup の前に domain.ErrForbidden を返す。閉業できない遷移
-// （pending・rejected、またはすでに閉業した shop）は *domain.ValidationError（422）を返す。
+// Close は active でまだ閉業していない shop を閉業にする（closed_at を今にする）。
 func (s *Shops) Close(ctx context.Context, viewer domain.User, id string) (domain.ShopDetail, error) {
 	if !viewer.CanModerate() {
 		return domain.ShopDetail{}, domain.ErrForbidden
@@ -246,9 +360,7 @@ func (s *Shops) Close(ctx context.Context, viewer domain.User, id string) (domai
 	return detail, nil
 }
 
-// Reopen は閉業した shop の閉業を解く（closed_at を null に戻す）。admin でない viewer には、
-// lookup の前に domain.ErrForbidden を返す。閉業していない shop への再開は
-// *domain.ValidationError（422）を返す。
+// Reopen は閉業した shop の閉業を解く（closed_at を null に戻す）。
 func (s *Shops) Reopen(ctx context.Context, viewer domain.User, id string) (domain.ShopDetail, error) {
 	if !viewer.CanModerate() {
 		return domain.ShopDetail{}, domain.ErrForbidden
@@ -269,11 +381,7 @@ func (s *Shops) Reopen(ctx context.Context, viewer domain.User, id string) (doma
 	return detail, nil
 }
 
-// moderate は status 遷移に共通のフローである。shop を creator とともに
-// load し（レスポンスと 404 のため）、domain の遷移を適用し、その status と
-// moderation note だけを永続化し、保存された行を持つ detail を返す。
-// カラム限定の書き込みなので、古いスナップショットから並行する rename を
-// 元に戻すことはない。
+// moderate は status 遷移に共通のフローである。
 func (s *Shops) moderate(ctx context.Context, id string, transition func(domain.Shop) domain.Shop) (domain.ShopDetail, error) {
 	detail, err := s.query.GetShopWithCreator(ctx, id)
 	if err != nil {

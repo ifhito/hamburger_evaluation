@@ -19,7 +19,10 @@ describe("cacheKeys(ドメイン横断の SWR キャッシュキー述語)", () 
 
     expect(isShopKey("/shops?page=1")).toBe(true);
     expect(isShopKey("/admin/shops?status=pending")).toBe(true);
+    expect(isShopKey("/map/shops?south=35")).toBe(true);
     expect(isShopKey(["/shops", "s1", null])).toBe(true);
+    expect(isShopKey(["/map/shops", "/map/shops", "u1"])).toBe(true);
+    expect(isShopKey(["/shops-user-map", "u1", "u1"])).toBe(true);
     expect(isShopKey("/reviews")).toBe(false);
     expect(isShopKey(["/users", "u1", null])).toBe(false);
 

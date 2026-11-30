@@ -58,6 +58,8 @@ func (f *fakeShopQuery) ListShopsForModeration(ctx context.Context, status *doma
 type fakeShopRepo struct {
 	createShop         func(ctx context.Context, shop domain.Shop) (domain.Shop, error)
 	updateShopName     func(ctx context.Context, id string, name string, mapURL *string) (domain.Shop, error)
+	updateShopDetails  func(ctx context.Context, id string, name string, mapURL *string, location *domain.Coordinates, checkedAt *time.Time) (domain.Shop, error)
+	updateShopLocation func(ctx context.Context, id string, expectedMapURL *string, location *domain.Coordinates, checkedAt time.Time) error
 	updateShopStatus   func(ctx context.Context, id string, status domain.ShopStatus, note *string) (domain.Shop, error)
 	updateShopClosedAt func(ctx context.Context, id string, closedAt *time.Time) (domain.Shop, error)
 }
@@ -74,6 +76,20 @@ func (f *fakeShopRepo) UpdateShopName(ctx context.Context, id string, name strin
 		panic("unexpected UpdateShopName call")
 	}
 	return f.updateShopName(ctx, id, name, mapURL)
+}
+
+func (f *fakeShopRepo) UpdateShopDetails(ctx context.Context, id string, name string, mapURL *string, location *domain.Coordinates, checkedAt *time.Time) (domain.Shop, error) {
+	if f.updateShopDetails == nil {
+		panic("unexpected UpdateShopDetails call")
+	}
+	return f.updateShopDetails(ctx, id, name, mapURL, location, checkedAt)
+}
+
+func (f *fakeShopRepo) UpdateShopLocation(ctx context.Context, id string, expectedMapURL *string, location *domain.Coordinates, checkedAt time.Time) error {
+	if f.updateShopLocation == nil {
+		panic("unexpected UpdateShopLocation call")
+	}
+	return f.updateShopLocation(ctx, id, expectedMapURL, location, checkedAt)
 }
 
 func (f *fakeShopRepo) UpdateShopStatus(ctx context.Context, id string, status domain.ShopStatus, note *string) (domain.Shop, error) {

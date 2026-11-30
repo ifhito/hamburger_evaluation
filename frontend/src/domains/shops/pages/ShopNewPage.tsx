@@ -11,6 +11,7 @@ import { LinkButton } from "../../../components/ui/LinkButton";
 import { TextField } from "../../../components/ui/TextField";
 import { TextLink } from "../../../components/ui/TextLink";
 import { Layout } from "../../../components/Layout";
+import { ShopLocationPicker } from "../components/ShopLocationPicker";
 import styles from "./shopForm.module.css";
 
 // ショップの追加(design/redesign/shop-new.html)。名前の規則(空・長さ)の判定と文言は backend だけが持つ。
@@ -21,6 +22,7 @@ export default function ShopNewPage() {
   const { register, handleSubmit, watch } = useShopForm();
   const meta = useMeta().data;
 
+  const [coordinates, setCoordinates] = useState<{ latitude: number; longitude: number } | null>(null);
   const [serverError, setServerError] = useState<string | string[] | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -28,7 +30,10 @@ export default function ShopNewPage() {
     setServerError(null);
     setIsSubmitting(true);
     try {
-      const shop = await create(data);
+      const payload = coordinates
+        ? { ...data, latitude: coordinates.latitude, longitude: coordinates.longitude }
+        : data;
+      const shop = await create(payload);
       void navigate(`/shops/${shop.id}`);
     } catch (e) {
       setServerError(e instanceof ApiError ? e.messages : [t("shops.new.error")]);
@@ -60,6 +65,11 @@ export default function ShopNewPage() {
             optional={t("shops.admin.optional")}
             placeholder={t("shops.new.mapUrlPlaceholder")}
             {...register("mapUrl")}
+          />
+          <ShopLocationPicker
+            mapUrl={watch("mapUrl")}
+            coordinates={coordinates}
+            onChange={setCoordinates}
           />
           <div className={styles.actionsRow}>
             <Button type="submit" wide isLoading={isSubmitting}>

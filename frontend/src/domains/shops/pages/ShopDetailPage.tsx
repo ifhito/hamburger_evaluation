@@ -14,6 +14,8 @@ import { TextLink } from "../../../components/ui/TextLink";
 import { RatingSummary } from "../../../components/ui/RatingBurger";
 import { EmptyState, Loading, NotFound } from "../../../components/ui/states";
 import { Layout } from "../../../components/Layout";
+import { ShopMapCanvas } from "../../../components/ShopMapCanvas";
+import { ShopMarkButtons } from "../components/ShopMarkButtons";
 import { ShopReviewCard } from "../components/ShopReviewCard";
 import styles from "./shopDetail.module.css";
 import textLinkStyles from "../../../components/ui/textLink.module.css";
@@ -94,6 +96,41 @@ export default function ShopDetailPage() {
             </a>
           )}
         </section>
+
+        {shop.canMark && (
+          <div className={styles.markRow}>
+            <ShopMarkButtons
+              shopId={shop.id}
+              canMark={Boolean(shop.canMark)}
+              viewerMark={shop.viewerMark}
+            />
+          </div>
+        )}
+
+        {shop.latitude != null && shop.longitude != null && (
+          <div className={styles.mapBlock}>
+            <ShopMapCanvas
+              pins={[
+                {
+                  id: shop.id,
+                  name: shop.name,
+                  latitude: shop.latitude,
+                  longitude: shop.longitude,
+                  tone:
+                    shop.viewerVisited || shop.viewerMark === "visited"
+                      ? "visited"
+                      : shop.viewerMark === "want_to_go"
+                        ? "want_to_go"
+                        : "default",
+                },
+              ]}
+              center={[shop.latitude, shop.longitude]}
+              zoom={15}
+              size="compact"
+              ariaLabel={shop.name}
+            />
+          </div>
+        )}
 
         {shop.status === "pending" && (
           <div className={styles.notice}>

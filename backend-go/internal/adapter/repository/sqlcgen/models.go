@@ -96,15 +96,18 @@ type Review struct {
 }
 
 type Shop struct {
-	ID             string
-	Name           string
-	Status         int16
-	ModerationNote pgtype.Text
-	CreatorID      *string
-	CreatedAt      pgtype.Timestamptz
-	UpdatedAt      pgtype.Timestamptz
-	MapURL         pgtype.Text
-	ClosedAt       pgtype.Timestamptz
+	ID                string
+	Name              string
+	Status            int16
+	ModerationNote    pgtype.Text
+	CreatorID         *string
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+	MapURL            pgtype.Text
+	ClosedAt          pgtype.Timestamptz
+	Latitude          pgtype.Float8
+	Longitude         pgtype.Float8
+	LocationCheckedAt pgtype.Timestamptz
 }
 
 type ShopStat struct {
@@ -169,4 +172,12 @@ type UserSession struct {
 	TokenHash string
 	ExpiresAt pgtype.Timestamptz
 	CreatedAt pgtype.Timestamptz
+}
+
+type UserShopMark struct {
+	UserID    string
+	ShopID    string
+	Mark      int16
+	CreatedAt pgtype.Timestamptz
+	UpdatedAt pgtype.Timestamptz
 }

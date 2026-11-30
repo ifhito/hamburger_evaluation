@@ -36,13 +36,25 @@ type OAuthEndpoints interface {
 type RouterOption func(*routerExtras)
 
 type routerExtras struct {
-	google *GoogleLogin
+	google    *GoogleLogin
+	shopMarks *usecase.ShopMarks
+	locations *usecase.Locations
 }
 
 // WithGoogleLogin は、Google のアカウントでのサインインの窓口を登録する。渡さなければ(Google での
 // サインインが無効なとき)、/auth/google/* と、外部のサービスとの結び付けの API は未登録で、404 になる。
 func WithGoogleLogin(g *GoogleLogin) RouterOption {
 	return func(e *routerExtras) { e.google = g }
+}
+
+// WithShopMarks は、ショップの訪問・ブックマーク記録とマイマップの窓口を登録する。
+func WithShopMarks(m *usecase.ShopMarks) RouterOption {
+	return func(e *routerExtras) { e.shopMarks = m }
+}
+
+// WithLocations は、地名検索と地図リンク座標抽出の窓口を登録する。
+func WithLocations(l *usecase.Locations) RouterOption {
+	return func(e *routerExtras) { e.locations = l }
 }
 
 // NewRouter は HTTP handler のツリーを構築する：stdlib の Go 1.22 の
@@ -65,7 +77,11 @@ func NewRouter(db Pinger, auth *usecase.Auth, signups *usecase.Signups, shops *u
 	if photoFiles != nil {
 		mux.Handle("GET /photos/", http.StripPrefix("/photos/", photoFiles))
 	}
-	registerRoutes(mux, append(append(append(oauthRoutes(oauth, auth), mcpRoutes(mcp)...), googleRoutes(extras.google, auth)...), []route{
+	extraRoutes := append(oauthRoutes(oauth, auth), mcpRoutes(mcp)...)
+	extraRoutes = append(extraRoutes, googleRoutes(extras.google, auth)...)
+	extraRoutes = append(extraRoutes, shopMarkRoutes(extras.shopMarks, auth)...)
+	extraRoutes = append(extraRoutes, locationRoutes(extras.locations, auth)...)
+	registerRoutes(mux, append(extraRoutes, []route{
 		{path: "/up", methods: map[string]http.HandlerFunc{http.MethodGet: handleHealth(db)}},
 		{path: "/signup", methods: map[string]http.HandlerFunc{http.MethodPost: handleSignup(signups)}},
 		{path: "/signup/confirm", methods: map[string]http.HandlerFunc{http.MethodPost: handleSignupConfirm(signups)}},
@@ -84,6 +100,7 @@ func NewRouter(db Pinger, auth *usecase.Auth, signups *usecase.Signups, shops *u
 			middleware:       OptionalAuth(auth),
 			methodMiddleware: map[string]func(http.Handler) http.Handler{http.MethodPost: RequireAuth(auth)},
 		},
+		{path: "/map/shops", methods: map[string]http.HandlerFunc{http.MethodGet: handleListMapShops(shops)}, middleware: OptionalAuth(auth)},
 		{path: "/shops/{id}", methods: map[string]http.HandlerFunc{http.MethodGet: handleGetShop(shops)}, middleware: OptionalAuth(auth)},
 		// バーガーのランキング一覧は viewer の概念がなく、常に匿名と同じ扱いなので middleware を付けない。
 		{path: "/burgers", methods: map[string]http.HandlerFunc{http.MethodGet: handleListBurgers(burgers)}},

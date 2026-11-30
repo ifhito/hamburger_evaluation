@@ -1,0 +1,52 @@
+.wrapper {
+  position: relative;
+  width: 100%;
+}
+
+.canvas {
+  width: 100%;
+  height: 440px;
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--ui-border);
+  overflow: hidden;
+  background: var(--ui-surface-2);
+  z-index: 0;
+}
+
+.canvasCompact {
+  height: 260px;
+}
+
+.pinIcon {
+  background: transparent;
+  border: none;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.28));
+  transition: transform 0.14s ease;
+}
+
+.pinIconSelected {
+  transform: scale(1.14);
+}
+
+/* キーボード操作・支援技術向けにピン選択ボタンを提供する */
+.srPinList {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 720px) {
+  .canvas {
+    height: 340px;
+  }
+
+  .canvasCompact {
+    height: 220px;
+  }
+}

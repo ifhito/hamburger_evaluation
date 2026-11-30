@@ -14,10 +14,7 @@ import (
 	"github.com/ifhito/hamburger_evaluation/backend-go/internal/usecase"
 )
 
-// ShopQuery は、sqlc 生成のクエリ上で usecase.ShopQuery を実装する。
-// domain の visibility 記述子を SQL パラメータに変換し、smallint の status
-// コードを domain.ShopStatus に対応づける。visibility のルール自体は
-// domain.ShopVisibility にある。
+// ShopQuery は、sqlc 生成のクエリ上で usecase.ShopQuery と usecase.ShopMapQuery を実装する。
 type ShopQuery struct {
 	q *sqlcgen.Queries
 }
@@ -27,14 +24,12 @@ func NewShopQuery(db sqlcgen.DBTX) *ShopQuery {
 	return &ShopQuery{q: sqlcgen.New(db)}
 }
 
-var _ usecase.ShopQuery = (*ShopQuery)(nil)
+var (
+	_ usecase.ShopQuery    = (*ShopQuery)(nil)
+	_ usecase.ShopMapQuery = (*ShopQuery)(nil)
+)
 
-// ListShops は、keyword に一致する可視の shop を、sort の並び順（既定は name、id の順。
-// usecase.ShopSortNewest なら created_at 降順、id 降順）で並べて、集計(shop_stats の保存された値。
-// まだ集計されていないショップは空の集計)つきで返す。集計は LEFT JOIN で添えるので、クエリは 1 回である。
-// keyword はエスケープ済みの ILIKE パラメータとして渡され、SQL に連結される
-// ことはない。次のページの有無を知るために limit+1 件を取得し、limit 件に切り詰めて
-// 返す。2 つ目の戻り値は、offset+limit 件より後ろにも見える shop があるか（has_more）である。
+// ListShops は、keyword に一致する可視の shop を、sort の並び順で並べて、集計つきで返す。
 func (r *ShopQuery) ListShops(ctx context.Context, vis domain.ShopVisibility, keyword string, sort usecase.ShopSort, limit, offset int32) ([]domain.ShopListing, bool, error) {
 	var namePattern pgtype.Text
 	if keyword != "" {
@@ -45,9 +40,6 @@ func (r *ShopQuery) ListShops(ctx context.Context, vis domain.ShopVisibility, ke
 	var rows []sqlcgen.ListShopsRow
 	var err error
 	if sort == usecase.ShopSortNewest {
-		// ListShopsByNewestRow / ListShopsByNewestParams は ListShopsRow / ListShopsParams と
-		// 列・フィールドが同一(SELECT 句が同一)なので、下の行のマッピングを共有するために、
-		// そのまま型変換する。
 		var newestRows []sqlcgen.ListShopsByNewestRow
 		newestRows, err = r.q.ListShopsByNewest(ctx, sqlcgen.ListShopsByNewestParams(params))
 		rows = make([]sqlcgen.ListShopsRow, len(newestRows))
@@ -70,7 +62,7 @@ func (r *ShopQuery) ListShops(ctx context.Context, vis domain.ShopVisibility, ke
 	rows, hasMore := trimPage(rows, limit)
 	listings := make([]domain.ShopListing, 0, len(rows))
 	for _, row := range rows {
-		shop, err := rowmap.Shop(row.ID, row.Name, row.Status, row.ModerationNote, row.MapURL, row.CreatorID, row.ClosedAt)
+		shop, err := rowmap.ShopWithLocation(row.ID, row.Name, row.Status, row.ModerationNote, row.MapURL, row.Latitude, row.Longitude, row.CreatorID, row.ClosedAt)
 		if err != nil {
 			return nil, false, fmt.Errorf("list shops: %w", err)
 		}
@@ -79,8 +71,66 @@ func (r *ShopQuery) ListShops(ctx context.Context, vis domain.ShopVisibility, ke
 	return listings, hasMore, nil
 }
 
+// ListMapShops は、座標を持つ可視のショップを表示範囲とキーワードで絞り込み、集計と閲覧者の訪問状態つきで返す。
+func (r *ShopQuery) ListMapShops(ctx context.Context, vis domain.ShopVisibility, markUserID *string, keyword string, bounds *domain.BoundingBox, limit int32) ([]domain.ShopListing, error) {
+	params := sqlcgen.ListMapShopsParams{
+		MarkUserID: markUserID,
+		ViewAll:    vis.ViewAll,
+		ViewerID:   vis.ViewerID,
+		PageLimit:  limit,
+	}
+	if keyword != "" {
+		params.NamePattern = pgtype.Text{String: "%" + likeEscaper.Replace(keyword) + "%", Valid: true}
+	}
+	if bounds != nil {
+		params.South = pgtype.Float8{Float64: bounds.South, Valid: true}
+		params.North = pgtype.Float8{Float64: bounds.North, Valid: true}
+		params.West = pgtype.Float8{Float64: bounds.West, Valid: true}
+		params.East = pgtype.Float8{Float64: bounds.East, Valid: true}
+	}
+	rows, err := r.q.ListMapShops(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("list map shops: %w", err)
+	}
+	listings := make([]domain.ShopListing, 0, len(rows))
+	for _, row := range rows {
+		shop, err := rowmap.ShopWithLocation(row.ID, row.Name, row.Status, row.ModerationNote, row.MapURL, row.Latitude, row.Longitude, row.CreatorID, row.ClosedAt)
+		if err != nil {
+			return nil, fmt.Errorf("list map shops: %w", err)
+		}
+		manualMark, err := rowmap.NullableShopMark(row.ViewerManualMark)
+		if err != nil {
+			return nil, fmt.Errorf("list map shops: %w", err)
+		}
+		eff := domain.EffectiveVisitStatus(row.ViewerReviewCount, manualMark)
+		listings = append(listings, domain.ShopListing{
+			Shop:          shop,
+			Summary:       rowmap.ShopSummary(row.ReviewCount, row.AverageRating, row.PhotoKey),
+			ViewerMark:    eff,
+			ViewerVisited: eff != nil && *eff == domain.ShopMarkVisited,
+		})
+	}
+	return listings, nil
+}
+
+// ListUnresolvedShopLocations は地図リンクがあるが座標未解決のショップを返す。
+func (r *ShopQuery) ListUnresolvedShopLocations(ctx context.Context, limit int32) ([]domain.Shop, error) {
+	rows, err := r.q.ListUnresolvedShopLocations(ctx, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list unresolved shop locations: %w", err)
+	}
+	shops := make([]domain.Shop, 0, len(rows))
+	for _, row := range rows {
+		shop, err := rowmap.ShopWithLocation(row.ID, row.Name, row.Status, row.ModerationNote, row.MapURL, row.Latitude, row.Longitude, row.CreatorID, row.ClosedAt)
+		if err != nil {
+			return nil, fmt.Errorf("list unresolved shop locations: %w", err)
+		}
+		shops = append(shops, shop)
+	}
+	return shops, nil
+}
+
 // GetShopWithCreator は shop とその creator を、集計(shop_stats の保存された値)つきで返す（Reviews は空のまま）。
-// または domain.ErrShopNotFound を返す。
 func (r *ShopQuery) GetShopWithCreator(ctx context.Context, id string) (domain.ShopDetail, error) {
 	row, err := r.q.GetShopWithCreator(ctx, id)
 	if err != nil {
@@ -89,22 +139,18 @@ func (r *ShopQuery) GetShopWithCreator(ctx context.Context, id string) (domain.S
 		}
 		return domain.ShopDetail{}, fmt.Errorf("get shop with creator: %w", err)
 	}
-	shop, err := rowmap.Shop(row.ID, row.Name, row.Status, row.ModerationNote, row.MapURL, row.CreatorID, row.ClosedAt)
+	shop, err := rowmap.ShopWithLocation(row.ID, row.Name, row.Status, row.ModerationNote, row.MapURL, row.Latitude, row.Longitude, row.CreatorID, row.ClosedAt)
 	if err != nil {
 		return domain.ShopDetail{}, fmt.Errorf("get shop with creator: %w", err)
 	}
 	detail := domain.ShopDetail{Shop: shop, Summary: rowmap.ShopSummary(row.ReviewCount, row.AverageRating, row.PhotoKey)}
 	if row.CreatorID != nil && row.CreatorUsername.Valid {
-		// 退会済みの申請者は LEFT JOIN の条件(u.discarded_at IS NULL)で外れるため、CreatorUsername.Valid で生存を確かめる。
 		detail.Creator = &domain.UserRef{ID: *row.CreatorID, Username: row.CreatorUsername.String}
 	}
 	return detail, nil
 }
 
-// ListShopReviews は、shop に紐づく burger の、discard されていない review の
-// うち author（user）も discard されていないものを、author、burger、stats
-// とともに新しい順（created_at desc、id desc）に返す。discard 済みの user の
-// （まだ kept な）review は含まれない。単一の JOIN クエリである（N+1 なし）。
+// ListShopReviews は、shop に紐づく burger の、discard されていない review を新しい順に返す。
 func (r *ShopQuery) ListShopReviews(ctx context.Context, shopID string) ([]domain.ShopReview, error) {
 	rows, err := r.q.ListShopReviews(ctx, shopID)
 	if err != nil {
@@ -134,8 +180,7 @@ func (r *ShopQuery) ListShopReviews(ctx context.Context, shopID string) ([]domai
 	return reviews, nil
 }
 
-// ListShopsForModeration は、すべての shop をその creator とともに新しい順
-// （created_at desc、id desc）に返す。任意で 1 つの status に絞り込める。
+// ListShopsForModeration は、すべての shop をその creator とともに新しい順に返す。
 func (r *ShopQuery) ListShopsForModeration(ctx context.Context, status *domain.ShopStatus, limit, offset int32) ([]domain.ShopDetail, bool, error) {
 	var filter pgtype.Int2
 	if status != nil {
@@ -154,13 +199,12 @@ func (r *ShopQuery) ListShopsForModeration(ctx context.Context, status *domain.S
 	rows, hasMore := trimPage(rows, limit)
 	details := make([]domain.ShopDetail, 0, len(rows))
 	for _, row := range rows {
-		shop, err := rowmap.Shop(row.ID, row.Name, row.Status, row.ModerationNote, row.MapURL, row.CreatorID, row.ClosedAt)
+		shop, err := rowmap.ShopWithLocation(row.ID, row.Name, row.Status, row.ModerationNote, row.MapURL, row.Latitude, row.Longitude, row.CreatorID, row.ClosedAt)
 		if err != nil {
 			return nil, false, fmt.Errorf("list shops for moderation: %w", err)
 		}
 		detail := domain.ShopDetail{Shop: shop}
 		if row.CreatorID != nil && row.CreatorUsername.Valid {
-			// 退会済みの申請者は LEFT JOIN の条件(u.discarded_at IS NULL)で外れるため、CreatorUsername.Valid で生存を確かめる。
 			detail.Creator = &domain.UserRef{ID: *row.CreatorID, Username: row.CreatorUsername.String}
 		}
 		details = append(details, detail)

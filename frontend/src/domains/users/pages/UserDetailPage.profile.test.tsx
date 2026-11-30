@@ -22,6 +22,7 @@ vi.mock("../../reviews/hooks/useReviews", () => ({
 vi.mock("../../reviews/hooks/useRatingRange", () => ({ useRatingRange: () => ({ min: 1, max: 5 }) }));
 vi.mock("../../auth/components/GoogleConnection", () => ({ GoogleConnection: () => null }));
 vi.mock("../../oauth/components/ConnectedApps", () => ({ ConnectedApps: () => null }));
+vi.mock("../components/UserMapSection", () => ({ UserMapSection: () => null }));
 
 const show = () =>
   mount(

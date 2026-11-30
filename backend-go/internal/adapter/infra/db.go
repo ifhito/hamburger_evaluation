@@ -31,6 +31,7 @@ var requiredTables = []string{
 	"signup_verifications",
 	"user_identities",
 	"user_sessions",
+	"user_shop_marks",
 	"users",
 }
 
@@ -65,6 +66,9 @@ resolved_columns AS (
 		('reviews', 'photo_key'),
 		('reviews', 'visited_at'),
 		('shops', 'closed_at'),
+		('shops', 'latitude'),
+		('shops', 'location_checked_at'),
+		('shops', 'longitude'),
 		('shops', 'map_url')
 	) AS req(tbl, col)
 	CROSS JOIN cur

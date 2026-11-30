@@ -25,8 +25,12 @@ type Shop struct {
 	Status         ShopStatus
 	ModerationNote *string
 	// MapURL は、地図へのリンク(Google Maps の共有 URL など)である。任意で、設定されていなければ nil。
-	MapURL    *string
-	CreatorID *string
+	MapURL *string
+	// Location は、地図上にピンを表示するための緯度・経度である。未設定なら nil。
+	Location *Coordinates
+	// LocationCheckedAt は、座標の設定または地図リンクからの自動取得を試行し終えた時刻である。
+	LocationCheckedAt *time.Time
+	CreatorID         *string
 	// ClosedAt は閉業のフラグである（nil = 営業中、非 nil = 閉業した時刻）。moderation の
 	// status（pending/active/rejected）とは独立の状態で、閉業した shop は、status や
 	// viewer に関わらず review を受け付けない（CanBeReviewedBy）。
@@ -102,7 +106,29 @@ func NewShopSubmission(name string, creatorID string, mapURL string) (Shop, erro
 	if err != nil {
 		return Shop{}, err
 	}
-	return Shop{Name: name, Status: ShopStatusPending, MapURL: normalizedMapURL, CreatorID: &creatorID}, nil
+	var loc *Coordinates
+	if normalizedMapURL != nil {
+		loc = ExtractCoordinatesFromMapURL(*normalizedMapURL)
+	}
+	return Shop{Name: name, Status: ShopStatusPending, MapURL: normalizedMapURL, Location: loc, CreatorID: &creatorID}, nil
+}
+
+// WithLocation は、指定した座標を設定した Shop のコピーを返す。
+func (s Shop) WithLocation(loc *Coordinates) Shop {
+	s.Location = loc
+	return s
+}
+
+// WithLocationCheckedAt は、座標の確認時刻を設定した Shop のコピーを返す。
+func (s Shop) WithLocationCheckedAt(t *time.Time) Shop {
+	s.LocationCheckedAt = t
+	return s
+}
+
+// CanBeMarkedByViewer は、viewer がこのショップに「行った／行きたい」の記録を付けられるかを返す。
+// 閲覧できるショップに対してサインイン済みの利用者であれば記録できる。
+func (s Shop) CanBeMarkedByViewer(viewer *User) bool {
+	return viewer != nil && ShopVisibilityFor(viewer).CanView(s)
 }
 
 // Approve は active への moderation 遷移である。Rails ShopStatus と同様に、
@@ -243,6 +269,12 @@ type ShopDetail struct {
 	// CanReview は、viewer がこの shop に review を投稿できるかである。viewer ごとに
 	// 決まる値なので、詳細を返す usecase が CanBeReviewedByViewer で設定する。
 	CanReview bool
+	// CanMark は、viewer がこの shop に訪問記録・行きたいマークを付けられるかである。
+	CanMark bool
+	// ViewerMark は、viewer の実効ステータス(visited / want_to_go)である。未記録または匿名なら nil。
+	ViewerMark *ShopMark
+	// ViewerVisited は、viewer がレビュー投稿または手動マークでこのショップを訪問済みかを表す。
+	ViewerVisited bool
 	// Summary は、レビューの件数・評価の平均・ショップの写真である。詳細を返す usecase が設定する。
 	Summary ShopSummary
 }
@@ -298,6 +330,10 @@ type ShopRepository interface {
 	// 返す。カラム限定なので、並行する name/status の変更が古いスナップショットで
 	// 元に戻されることは決してない。
 	UpdateShopClosedAt(ctx context.Context, id string, closedAt *time.Time) (Shop, error)
+	// UpdateShopDetails は、id の shop の name・map_url・座標・座標確認時刻を 1 文で更新し、保存された行を返す。
+	UpdateShopDetails(ctx context.Context, id string, name string, mapURL *string, location *Coordinates, checkedAt *time.Time) (Shop, error)
+	// UpdateShopLocation は、まだ座標も確認時刻も入っておらず map_url が expectedMapURL のままの行に限り、座標と確認時刻を保存する。
+	UpdateShopLocation(ctx context.Context, id string, expectedMapURL *string, location *Coordinates, checkedAt time.Time) error
 }
 
 // ---- 書き込みオブジェクト(repository を呼ぶのは domain のコードだけ) ----
@@ -336,4 +372,14 @@ func (s *Shops) UpdateStatus(ctx context.Context, id string, status ShopStatus, 
 // UpdateClosedAt は、id の shop の closed_at だけを永続化し、保存された行を返す。
 func (s *Shops) UpdateClosedAt(ctx context.Context, id string, closedAt *time.Time) (Shop, error) {
 	return s.repo.UpdateShopClosedAt(ctx, id, closedAt)
+}
+
+// UpdateDetails は、id の shop の名前・地図リンク・座標・確認時刻を更新し、保存された行を返す。
+func (s *Shops) UpdateDetails(ctx context.Context, id string, name string, mapURL *string, location *Coordinates, checkedAt *time.Time) (Shop, error) {
+	return s.repo.UpdateShopDetails(ctx, id, name, mapURL, location, checkedAt)
+}
+
+// UpdateLocation は、対象とした地図リンクや座標が並行編集されていないときに限り、座標と確認時刻を更新する。
+func (s *Shops) UpdateLocation(ctx context.Context, id string, expectedMapURL *string, location *Coordinates, checkedAt time.Time) error {
+	return s.repo.UpdateShopLocation(ctx, id, expectedMapURL, location, checkedAt)
 }

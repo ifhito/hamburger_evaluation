@@ -459,6 +459,44 @@ func TestMigrationsAcceptance(t *testing.T) {
 		}
 	})
 
+	// ショップの座標制約と、利用者の訪問・ブックマーク記録(user_shop_marks)の制約。
+	t.Run("ショップの緯度・経度は組と範囲を守り、訪問・ブックマーク記録は種別制約と連鎖削除を守る", func(t *testing.T) {
+		var userID, shopID string
+		if err := conn.QueryRow(ctx,
+			"INSERT INTO users (email, username, password_digest) VALUES ('map-check@example.com', 'map-check', 'digest') RETURNING id::text",
+		).Scan(&userID); err != nil {
+			t.Fatalf("insert user: %v", err)
+		}
+		if err := conn.QueryRow(ctx,
+			"INSERT INTO shops (name, status, latitude, longitude) VALUES ('座標確認ショップ', 1, 35.6812, 139.7671) RETURNING id::text",
+		).Scan(&shopID); err != nil {
+			t.Fatalf("insert shop with coordinates: %v", err)
+		}
+		_, err := conn.Exec(ctx, "INSERT INTO shops (name, status, latitude) VALUES ('片方だけ座標ショップ', 1, 35.0)")
+		assertPgError(t, err, "23514", "shops_coordinates_pair_check")
+		_, err = conn.Exec(ctx, "INSERT INTO shops (name, status, latitude, longitude) VALUES ('緯度超過ショップ', 1, 91.0, 139.0)")
+		assertPgError(t, err, "23514", "shops_latitude_range_check")
+		_, err = conn.Exec(ctx, "INSERT INTO shops (name, status, latitude, longitude) VALUES ('経度超過ショップ', 1, 35.0, 181.0)")
+		assertPgError(t, err, "23514", "shops_longitude_range_check")
+
+		if _, err := conn.Exec(ctx, "INSERT INTO user_shop_marks (user_id, shop_id, mark) VALUES ($1, $2, 1)", userID, shopID); err != nil {
+			t.Fatalf("insert user_shop_marks: %v", err)
+		}
+		_, err = conn.Exec(ctx, "INSERT INTO user_shop_marks (user_id, shop_id, mark) VALUES ($1, $2, 3)", userID, shopID)
+		assertPgError(t, err, "23514", "user_shop_marks_mark_check")
+
+		if _, err := conn.Exec(ctx, "DELETE FROM shops WHERE id = $1", shopID); err != nil {
+			t.Fatalf("delete shop: %v", err)
+		}
+		var markCount int
+		if err := conn.QueryRow(ctx, "SELECT count(*) FROM user_shop_marks WHERE user_id = $1", userID).Scan(&markCount); err != nil {
+			t.Fatalf("count user_shop_marks: %v", err)
+		}
+		if markCount != 0 {
+			t.Errorf("ショップ削除後の user_shop_marks = %d, want 0", markCount)
+		}
+	})
+
 	// すべての migration を down すると空の database に戻る。
 	dbtest.Apply(ctx, t, conn, downs)
 	t.Run("すべてのマイグレーションを down すると、空のスキーマに戻る", func(t *testing.T) {
@@ -482,7 +520,7 @@ func TestMigrationsAcceptance(t *testing.T) {
 func assertSchemaPresent(ctx context.Context, t *testing.T, conn *pgx.Conn) {
 	t.Helper()
 
-	wantTables := []string{"burger_stats", "burger_stats_recalc_requests", "burgers", "login_handoffs", "mail_deliveries", "oauth_grants", "oauth_token_sessions", "reviews", "shop_stats", "shop_stats_recalc_requests", "shops", "shops_burgers", "signup_verifications", "user_identities", "user_sessions", "users"}
+	wantTables := []string{"burger_stats", "burger_stats_recalc_requests", "burgers", "login_handoffs", "mail_deliveries", "oauth_grants", "oauth_token_sessions", "reviews", "shop_stats", "shop_stats_recalc_requests", "shops", "shops_burgers", "signup_verifications", "user_identities", "user_sessions", "user_shop_marks", "users"}
 	gotTables := queryStrings(ctx, t, conn,
 		"SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name")
 	if strings.Join(gotTables, ",") != strings.Join(wantTables, ",") {
@@ -585,6 +623,9 @@ func assertSchemaPresent(ctx context.Context, t *testing.T, conn *pgx.Conn) {
 		// 追加マイグレーションの列は、追加された順に末尾へ並ぶ。
 		"shops/map_url/text/YES",
 		"shops/closed_at/timestamp with time zone/YES",
+		"shops/latitude/double precision/YES",
+		"shops/longitude/double precision/YES",
+		"shops/location_checked_at/timestamp with time zone/YES",
 		"shops_burgers/shop_id/uuid/NO",
 		"shops_burgers/burger_id/uuid/NO",
 		// signup_verifications は 000008 で追加された。
@@ -610,6 +651,12 @@ func assertSchemaPresent(ctx context.Context, t *testing.T, conn *pgx.Conn) {
 		"user_sessions/token_hash/text/NO",
 		"user_sessions/expires_at/timestamp with time zone/NO",
 		"user_sessions/created_at/timestamp with time zone/NO",
+		// user_shop_marks は 000021 で追加された(行った・行きたいの手動記録)。
+		"user_shop_marks/user_id/uuid/NO",
+		"user_shop_marks/shop_id/uuid/NO",
+		"user_shop_marks/mark/smallint/NO",
+		"user_shop_marks/created_at/timestamp with time zone/NO",
+		"user_shop_marks/updated_at/timestamp with time zone/NO",
 		"users/id/uuid/NO",
 		"users/email/text/NO",
 		"users/username/text/NO",
@@ -722,6 +769,13 @@ func assertSchemaPresent(ctx context.Context, t *testing.T, conn *pgx.Conn) {
 		"user_sessions/user_sessions_user_id_fkey/f",
 		"user_sessions/user_sessions_token_hash_key/u",
 		"user_sessions/user_sessions_token_hash_length/c",
+		"shops/shops_coordinates_pair_check/c",
+		"shops/shops_latitude_range_check/c",
+		"shops/shops_longitude_range_check/c",
+		"user_shop_marks/user_shop_marks_pkey/p",
+		"user_shop_marks/user_shop_marks_user_id_fkey/f",
+		"user_shop_marks/user_shop_marks_shop_id_fkey/f",
+		"user_shop_marks/user_shop_marks_mark_check/c",
 	}
 	for _, want := range wantConstraints {
 		if !constraints[want] {
@@ -751,6 +805,9 @@ func assertSchemaPresent(ctx context.Context, t *testing.T, conn *pgx.Conn) {
 		"idx_user_sessions_user_id",
 		"idx_user_sessions_expires_at",
 		"users_email_lower_key",
+		"idx_shops_coordinates",
+		"idx_shops_unresolved_locations",
+		"idx_user_shop_marks_shop_id",
 	}
 	for _, want := range wantIndexes {
 		if !indexes[want] {

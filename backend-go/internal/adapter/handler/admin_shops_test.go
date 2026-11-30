@@ -65,6 +65,34 @@ func (f *shopStoreFake) UpdateShopName(_ context.Context, id string, name string
 	return domain.Shop{}, domain.ErrShopNotFound
 }
 
+func (f *shopStoreFake) UpdateShopDetails(_ context.Context, id string, name string, mapURL *string, location *domain.Coordinates, _ *time.Time) (domain.Shop, error) {
+	if f.err != nil {
+		return domain.Shop{}, f.err
+	}
+	for i, d := range f.shops {
+		if d.ID == id {
+			f.shops[i].Shop.Name = name
+			f.shops[i].Shop.MapURL = mapURL
+			f.shops[i].Shop.Location = location
+			return f.shops[i].Shop, nil
+		}
+	}
+	return domain.Shop{}, domain.ErrShopNotFound
+}
+
+func (f *shopStoreFake) UpdateShopLocation(_ context.Context, id string, _ *string, location *domain.Coordinates, _ time.Time) error {
+	if f.err != nil {
+		return f.err
+	}
+	for i, d := range f.shops {
+		if d.ID == id {
+			f.shops[i].Shop.Location = location
+			return nil
+		}
+	}
+	return domain.ErrShopNotFound
+}
+
 func (f *shopStoreFake) UpdateShopStatus(_ context.Context, id string, status domain.ShopStatus, note *string) (domain.Shop, error) {
 	if f.err != nil {
 		return domain.Shop{}, f.err
